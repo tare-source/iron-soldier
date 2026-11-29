@@ -7,6 +7,7 @@ import { icon, esc, toast } from './ui.js';
 import { resetCharts, drawCharts } from './charts.js';
 import { startDemos } from './figure.js';
 import { setRenderer, parseHash } from './router.js';
+import { isNative, initBackButton } from './native.js';
 
 import dashboard from './views/dashboard.js';
 import player from './views/player.js';
@@ -179,6 +180,7 @@ async function boot() {
   render();
   registerSW();
   startNotifications();
+  if (isNative()) initBackButton();
   // Read-only hook used by the automated test suite (tests/e2e.py).
   window.__iron = { view: () => current, ctx: () => ctx, routeExists: (p) => !!match(p) };
 }

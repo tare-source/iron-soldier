@@ -1,11 +1,11 @@
 // Service worker: offline cache, background reminder check and notification clicks.
-const VERSION = 'iron-soldier-v1';
+const VERSION = 'iron-soldier-v2';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/badge-96.png',
   './js/main.js', './js/router.js', './js/pwa.js', './js/db.js', './js/store.js', './js/dates.js', './js/campaign.js', './js/program.js',
   './js/history.js', './js/workout.js', './js/notifications.js', './js/nutrition.js', './js/recovery.js', './js/backup.js', './js/charts.js',
-  './js/figure.js', './js/ui.js', './js/data/exercises.js', './js/data/demos.js',
+  './js/figure.js', './js/ui.js', './js/native.js', './js/data/exercises.js', './js/data/demos.js',
   './js/views/common.js', './js/views/dashboard.js', './js/views/player.js', './js/views/calendar.js', './js/views/campaign.js',
   './js/views/mission.js', './js/views/library.js', './js/views/progress.js', './js/views/analytics.js', './js/views/nutrition.js',
   './js/views/recovery.js', './js/views/alerts.js', './js/views/profile.js', './js/views/plan.js', './js/views/report.js',

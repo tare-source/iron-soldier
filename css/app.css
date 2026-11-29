@@ -74,6 +74,11 @@ main#view { display: block; padding: 0 16px calc(var(--tab-h) + 28px + env(safe-
 .tabbar a.on::before { content: ""; position: absolute; top: -1px; left: 28%; right: 28%; height: 2px; background: var(--olive); }
 .live-dot { position: absolute; top: 10px; right: calc(50% - 18px); width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
 .rail { display: none; }
+/* Android draws the app under the status bar (edge to edge): keep content below it. */
+:root { --sat: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)); }
+main#view { padding-top: var(--sat); }
+body::before { content: ""; position: fixed; inset: 0 0 auto 0; height: var(--sat); background: var(--black); z-index: 55; pointer-events: none; }
+.player-top { top: var(--sat) !important; }
 
 @media (min-width: 1000px) {
   .tabbar { display: none; }
@@ -373,6 +378,13 @@ svg .grip-label { fill: var(--smoke); font: 6px var(--f-body); }
 .stations li.done { color: var(--ash); }
 .stations li .ico { width: 16px; height: 16px; color: var(--olive-hi); }
 .control { display: grid; gap: 10px; margin: 6px 0 16px; justify-items: center; }
+/* The primary action (start, complete, save, rest) never scrolls out of reach during a workout. */
+.player .control {
+  position: sticky; z-index: 4; bottom: calc(var(--tab-h) + 66px + env(safe-area-inset-bottom));
+  background: var(--carbon); padding: 8px 0; margin: 0 0 8px; box-shadow: 0 -10px 12px -8px var(--carbon);
+}
+@media (min-width: 1000px) { .player .control { bottom: 70px; } }
+@media (max-height: 760px) { .big-timer span { font-size: 60px; } .big-timer.watch span { font-size: 44px; } }
 .control > .btn.sm { justify-self: center; }
 .big-timer { display: flex; flex-direction: column; align-items: center; padding: 6px 0; }
 .big-timer span { font: 700 76px/1 var(--f-cond); font-stretch: 75%; letter-spacing: 0.02em; }

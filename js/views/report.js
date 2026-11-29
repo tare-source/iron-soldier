@@ -9,6 +9,7 @@ import { esc, num, signed, icon } from '../ui.js';
 import { header, panel } from './common.js';
 import { METRICS, metricChart } from './progress.js';
 import { testResults } from './tests.js';
+import { isNative } from '../native.js';
 
 const urls = [];
 
@@ -32,7 +33,7 @@ export default {
     const pA = photosFront[0], pB = photosFront[photosFront.length - 1];
     return `<div class="screen report">
       ${header(final ? 'Transformation report' : 'Interim transformation report', { back: '#/progress', sub: `${S.profile.name ? `${esc(S.profile.name)}. ` : ''}Operation Iron Soldier, ${fmt.dayYear(keyForDay(1))} to ${fmt.dayYear(finalKey())}. Generated ${fmt.dayYear(today)}${info.n && info.n <= L ? `, day ${info.n} of ${L}` : ''}.`,
-        right: `<button class="btn ghost sm noprint" data-act="print">${icon('report')} Print or save as PDF</button>` })}
+        right: isNative() ? '' : `<button class="btn ghost sm noprint" data-act="print">${icon('report')} Print or save as PDF</button>` })}
       <div class="stats4">
         <div class="stat"><span class="stat-label">Missions completed</span><span class="stat-value">${c.completed}</span></div>
         <div class="stat"><span class="stat-label">Training sessions</span><span class="stat-value">${c.training}</span><span class="stat-sub">of ${c.trainingDue} due</span></div>

@@ -7,7 +7,7 @@ import { demoSVG } from '../figure.js';
 import { esc, icon, num, toast, openSheet, confirmSheet, beep, unlockAudio, keepAwake, formData, numOrNull, bar } from '../ui.js';
 import { duration, todayKey, fmt } from '../dates.js';
 import { readiness, checkIn, PAIN_KINDS, painAdvice } from '../recovery.js';
-import { notifyNow } from '../notifications.js';
+import { notifyNow, scheduleRestAlert, cancelRestAlert } from '../notifications.js';
 import { header, note, empty, scale, startMission } from './common.js';
 import { go, rerender } from '../router.js';
 import { campaignLength } from '../campaign.js';
@@ -443,7 +443,16 @@ export default {
     if (s?.mode === 'entry') setTimeout(() => root.querySelector('#entry-val')?.select(), 30);
     const sig = `${s?.stage}:${s?.pos}:${s?.warm?.pos}:${s?.cool?.pos}`;
     if (sig !== lastShown) { lastShown = sig; window.scrollTo(0, 0); }
-    return () => { clearInterval(tickTimer); keepAwake(false); };
+    // Android app: an alarm for the end of the rest if you switch away from the app mid-rest.
+    const onVis = () => {
+      const x = sess();
+      if (document.hidden && x && x.stage === 'main' && x.mode === 'rest' && x.restEnd && !x.pausedAt) {
+        const nu = x.units[x.restNext ?? x.pos];
+        scheduleRestAlert(x.restEnd, nu ? `Next: ${x.log[nu.e].name}` : 'Back to work.');
+      } else if (!document.hidden) cancelRestAlert();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(tickTimer); keepAwake(false); document.removeEventListener('visibilitychange', onVis); };
   },
   actions: {
     startToday: () => startMission(todayKey()),

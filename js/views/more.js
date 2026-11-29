@@ -21,10 +21,10 @@ const LINKS = [
     ['#/tests', 'flag', 'Fitness tests', 'Baseline, midpoint and final'],
     ['#/nutrition', 'bowl', 'Nutrition', 'Meals, protein and water'],
     ['#/recovery', 'moon', 'Recovery', 'Sleep, soreness, pain and stretching'],
-    ['#/report', 'report', 'Transformation report', 'Printable start-versus-now summary'],
+    ['#/report', 'report', 'Transformation report', 'Start versus now, in one summary'],
   ]],
   ['Settings', [
-    ['#/alerts', 'bell', 'Reminders', 'Notifications and calendar export'],
+    ['#/alerts', 'bell', 'Reminders', 'Which reminders you get, and when'],
     ['#/profile', 'user', 'Profile and data', 'Equipment, settings, pause, backup'],
   ]],
 ];

@@ -76,7 +76,7 @@ export default {
           : inst === 'ios' ? '<p>On iPhone: open this page in Safari, tap Share, then Add to Home Screen.</p>'
             : '<p class="muted">Your browser offers installation from its menu (Install app or Add to Home screen). After the first visit, the app also works offline in the browser.</p>'}</div>
         <div class="sep"></div>
-        <p>Storage: ${storage ? `${mb(storage.usage)} used. ${storage.persisted ? 'Protected from automatic clean-up.' : 'The browser may clear it when the device is short of space.'}` : 'checking…'}</p>
+        <p>Storage: ${storage ? `${mb(storage.usage)} used. ${storage.native ? 'Kept privately inside the app. Uninstalling the app deletes it, so export a backup before you do.' : storage.persisted ? 'Protected from automatic clean-up.' : 'The browser may clear it when the device is short of space.'}` : 'checking…'}</p>
         ${storage && !storage.persisted ? '<button class="btn ghost sm" data-act="persist">Protect my data from clean-up</button>' : ''}`)}
 
       ${panel('Backup', `<p>Your data lives only on this device. Export a backup regularly and keep it somewhere safe.</p>
@@ -140,7 +140,7 @@ export default {
       const d = formData(form);
       if (d.pass && d.pass.length < 6) { toast('Use at least 6 characters for the passphrase.', { kind: 'error' }); return; }
       const { blob, filename } = await exportBackup({ photos: d.photos, passphrase: d.pass });
-      download(filename, blob);
+      await download(filename, blob);
       S.lastBackup = todayKey();
       toast(`Backup exported (${mb(blob.size)}).`);
     },

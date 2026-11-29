@@ -1,4 +1,5 @@
 // DOM helpers shared by all views.
+import { isNative, shareTextFile, keepAwakeNative } from './native.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -176,6 +177,7 @@ export function beep(pattern = 'end', settings = {}) {
 
 let wakeLock = null;
 export async function keepAwake(on) {
+  if (isNative()) return keepAwakeNative(on);
   try {
     if (on && 'wakeLock' in navigator && !wakeLock && document.visibilityState === 'visible') {
       wakeLock = await navigator.wakeLock.request('screen');
@@ -187,7 +189,8 @@ export async function keepAwake(on) {
   } catch { wakeLock = null; }
 }
 
-export function download(filename, blob) {
+export async function download(filename, blob) {
+  if (isNative()) return shareTextFile(filename, await blob.text(), filename);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename; a.rel = 'noopener';

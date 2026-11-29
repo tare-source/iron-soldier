@@ -1,6 +1,8 @@
-// Local reminders. Delivered through the service worker's showNotification while the app is open
-// or in the background, by Periodic Background Sync where the browser supports it (installed
-// Chromium apps), and as in-app banners when notification permission is not available.
+// Local reminders.
+// Browser: delivered through the service worker's showNotification while the app is open or in the
+// background, by Periodic Background Sync where supported, and as in-app banners without permission.
+// Android app: the next 7 days are scheduled as Android alarms (Capacitor LocalNotifications), so they
+// fire with the app closed; the schedule is rebuilt whenever the data or settings change.
 import { S, saveNotif } from './store.js';
 import * as db from './db.js';
 import { todayKey, addDays, atTime, nowMs, weekday, fmt } from './dates.js';
@@ -9,6 +11,32 @@ import { SESSIONS, buildWorkout } from './program.js';
 import { dayStatus } from './history.js';
 import { dayTotals, targets, getDay } from './nutrition.js';
 import { toast } from './ui.js';
+import { isNative, plugin } from './native.js';
+
+const NATIVE_DAYS = 7;
+const REST_ID = 2147480001;
+const TEST_ID = 2147480002;
+let nativePerm = 'default';
+let nativeExact = null;
+
+const mapPerm = (p) => (p === 'granted' ? 'granted' : p === 'denied' ? 'denied' : 'default');
+
+/** Stable positive 31-bit id for a reminder key. */
+function idFor(key) {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const id = (h >>> 1) % 2147000000;
+  return id || 1;
+}
+
+async function refreshNativePermission() {
+  const LN = plugin('LocalNotifications');
+  if (!LN) return;
+  try { nativePerm = mapPerm((await LN.checkPermissions()).display); } catch { nativePerm = 'default'; }
+  try { nativeExact = (await LN.checkExactNotificationSetting()).exact_alarm; } catch { nativeExact = null; }
+}
+
+export const nativeInfo = () => ({ native: isNative(), exact: nativeExact });
 
 export const REMINDERS = [
   { id: 'morning', name: 'Morning motivation', desc: 'Every day: your day number and today\'s mission.' },
@@ -26,6 +54,7 @@ const CATCH_UP_MS = 15 * 60 * 1000;
 const HORIZON_MS = 48 * 3600 * 1000;
 
 export function support() {
+  if (isNative()) return { hasAPI: true, ios: false, standalone: true, periodic: false, native: true };
   const hasAPI = 'Notification' in window && 'serviceWorker' in navigator;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -33,11 +62,19 @@ export function support() {
 }
 
 export function permission() {
+  if (isNative()) return nativePerm;
   if (!('Notification' in window)) return 'unsupported';
   return Notification.permission; // 'default' | 'granted' | 'denied'
 }
 
 export async function requestPermission() {
+  if (isNative()) {
+    const LN = plugin('LocalNotifications');
+    try { nativePerm = mapPerm((await LN.requestPermissions()).display); } catch { nativePerm = 'denied'; }
+    await refreshNativePermission();
+    reschedule();
+    return nativePerm;
+  }
   if (!('Notification' in window)) return 'unsupported';
   let result;
   try { result = await Notification.requestPermission(); } catch { result = Notification.permission; }
@@ -175,6 +212,10 @@ async function markDone(key, status) {
 }
 
 async function show(title, body, { tag, url } = {}) {
+  if (isNative()) {
+    const LN = plugin('LocalNotifications');
+    return LN.schedule({ notifications: [{ id: tag === 'test' ? TEST_ID : tag === 'rest' ? REST_ID : idFor(`${tag}|${Date.now()}`), title, body, extra: { url: url || './#/' }, smallIcon: 'ic_stat_iron', iconColor: '#8E9C54' }] });
+  }
   const reg = await navigator.serviceWorker?.getRegistration?.();
   const opts = { body, tag, icon: './icons/icon-192.png', badge: './icons/badge-96.png', data: { url: url || './#/' } };
   if (reg?.showNotification) return reg.showNotification(title, opts);
@@ -215,8 +256,59 @@ export function upcoming(limit = 5) {
     .slice(0, limit);
 }
 
+// ---------- Android: hand the next days to the system alarm manager ----------
+let nativeT = null;
+let nativeBusy = Promise.resolve();
+
+async function nativeSchedule() {
+  const LN = plugin('LocalNotifications');
+  if (!LN) return;
+  const pending = (await LN.getPending()).notifications || [];
+  const mine = pending.filter((n) => n.id !== REST_ID && n.id !== TEST_ID).map((n) => ({ id: n.id }));
+  if (mine.length) await LN.cancel({ notifications: mine });
+  if (nativePerm !== 'granted') return;
+  const shift = nowMs() - Date.now();
+  const now = nowMs();
+  const list = occurrences(now + 5000, now + NATIVE_DAYS * 86400000)
+    .map((o) => ({ o, msg: compose(o) }))
+    .filter((x) => x.msg)
+    .map(({ o, msg }) => ({
+      id: idFor(o.key), title: msg.title, body: msg.body,
+      schedule: { at: new Date(o.at - shift), allowWhileIdle: true },
+      extra: { url: msg.url || './#/', key: o.key }, smallIcon: 'ic_stat_iron', iconColor: '#8E9C54',
+    }));
+  if (list.length) await LN.schedule({ notifications: list });
+}
+
+/** Number of reminders Android currently holds (shown on the Reminders screen). */
+export async function nativePendingCount() {
+  const LN = plugin('LocalNotifications');
+  if (!LN) return null;
+  try { return ((await LN.getPending()).notifications || []).filter((n) => n.id !== REST_ID && n.id !== TEST_ID).length; } catch { return null; }
+}
+
+/** Android: alarm for the end of a rest period while the app is in the background. */
+export async function scheduleRestAlert(atMs, body) {
+  if (!isNative() || nativePerm !== 'granted') return;
+  const LN = plugin('LocalNotifications');
+  const shift = nowMs() - Date.now();
+  try {
+    await LN.schedule({ notifications: [{ id: REST_ID, title: 'Rest complete', body, schedule: { at: new Date(atMs - shift), allowWhileIdle: true }, extra: { url: './#/workout' }, smallIcon: 'ic_stat_iron', iconColor: '#8E9C54' }] });
+  } catch { /* ignore */ }
+}
+
+export async function cancelRestAlert() {
+  if (!isNative()) return;
+  try { await plugin('LocalNotifications').cancel({ notifications: [{ id: REST_ID }] }); } catch { /* ignore */ }
+}
+
 export function reschedule() {
   if (!started) return;
+  if (isNative()) {
+    clearTimeout(nativeT);
+    nativeT = setTimeout(() => { nativeBusy = nativeBusy.then(nativeSchedule).catch((e) => console.warn('Scheduling reminders failed', e)); }, 400);
+    return;
+  }
   clearTimeout(timer);
   const now = nowMs();
   const next = occurrences(now, now + HORIZON_MS).find((o) => !delivered.has(o.key));
@@ -238,6 +330,7 @@ async function writeQueue() {
 }
 
 export async function registerPeriodic() {
+  if (isNative()) return 'native';
   try {
     const reg = await navigator.serviceWorker?.ready;
     if (!reg || !('periodicSync' in reg)) return 'unsupported';
@@ -249,6 +342,7 @@ export async function registerPeriodic() {
 }
 
 export async function periodicStatus() {
+  if (isNative()) return 'native';
   try {
     const reg = await navigator.serviceWorker?.getRegistration?.();
     if (!reg || !('periodicSync' in reg)) return 'unsupported';
@@ -267,12 +361,27 @@ export async function testNotification() {
 /** Immediate notification (rest timer finished while the app is in the background). */
 export async function notifyNow(title, body, tag = 'rest') {
   if (permission() !== 'granted') return false;
+  if (isNative() && tag === 'rest') return false; // Android uses the pre-scheduled rest alarm instead
   try { await show(title, body, { tag, url: './#/workout' }); return true; } catch { return false; }
 }
 
 export async function startNotifications() {
   if (started) return;
   started = true;
+  if (isNative()) {
+    await refreshNativePermission();
+    const LN = plugin('LocalNotifications');
+    LN.addListener('localNotificationActionPerformed', (a) => {
+      const url = a?.notification?.extra?.url;
+      if (url) location.hash = new URL(url, location.href).hash || '#/';
+    });
+    // Permission or the exact-alarm setting can change in Android settings while the app is away.
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState === 'visible') { await refreshNativePermission(); reschedule(); }
+    });
+    reschedule();
+    return;
+  }
   await loadLog();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fire(); });
   if (permission() === 'granted') registerPeriodic();

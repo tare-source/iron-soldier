@@ -5,13 +5,35 @@ import * as NT from '../notifications.js';
 import { buildICS } from '../backup.js';
 import { esc, icon, toast, download } from '../ui.js';
 import { header, panel, note, toggle } from './common.js';
+import { plugin } from '../native.js';
 import { rerender } from '../router.js';
 
 let periodic = null;
 
+let nativePending = null;
+
+function nativePanel(p) {
+  const info = NT.nativeInfo();
+  let body;
+  if (p === 'denied') {
+    body = `${note('stop', 'Notifications are turned off for Iron Soldier. Reminders will appear as banners inside the app while it is open.')}
+      <p>To turn them on: Android Settings, Apps, Iron Soldier, Notifications, then allow them.</p>`;
+  } else if (p === 'default') {
+    body = `<p>Allow notifications so your reminders reach you.</p><button class="btn primary" data-act="ask">${icon('bell')} Allow notifications</button>`;
+  } else {
+    body = `<p class="ok-line">${icon('check')} Notifications are allowed.</p><button class="btn ghost sm" data-act="test">Send a test notification</button>`;
+  }
+  const exact = info.exact === 'denied'
+    ? `${note('caution', 'Android may deliver reminders a few minutes late until you allow exact alarms.')}<button class="btn ghost sm" data-act="exact">Allow exact alarms</button>` : '';
+  const count = nativePending != null && p === 'granted' ? ` ${nativePending} reminders are scheduled for the next 7 days.` : '';
+  return panel('Permission', `${body}${exact}<p class="muted small">Reminders are Android alarms, so they arrive even when the app is closed.${count} Opening the app refreshes them.</p>`,
+    { meta: p === 'granted' ? 'Allowed' : p === 'denied' ? 'Blocked' : 'Not set' });
+}
+
 function permissionPanel() {
   const p = NT.permission();
   const sup = NT.support();
+  if (sup.native) return nativePanel(p);
   let body;
   if (p === 'unsupported') {
     body = sup.ios && !sup.standalone
@@ -57,12 +79,17 @@ export default {
       ${panel('Your reminders', `<ul class="rem-settings">${NT.REMINDERS.map(row).join('')}</ul>
         <p class="muted small">Workout and training-start reminders never fire on Sundays or while the campaign is paused. Reminders whose task is already done are skipped, and each one fires at most once.</p>`)}
       ${panel('Next 48 hours', up.length ? `<ul class="rem-list">${up.map((o) => `<li><time>${o.date === today ? fmt.time(o.at) : `${fmt.wd(o.date)} ${fmt.time(o.at)}`}</time><span><strong>${esc(o.msg.title)}</strong> ${esc(o.msg.body)}</span></li>`).join('')}</ul>` : '<p class="muted">Nothing scheduled.</p>')}
-      ${panel('Phone calendar', `<p>Add every remaining campaign day to your calendar app, with an alarm 15 minutes before your training time (${S.notif.reminders.start.time}). Calendar alarms work even when this app is closed.</p>
+      ${NT.support().native ? '' : panel('Phone calendar', `<p>Add every remaining campaign day to your calendar app, with an alarm 15 minutes before your training time (${S.notif.reminders.start.time}). Calendar alarms work even when this app is closed.</p>
         <button class="btn ghost" data-act="ics">${icon('calendar')} Download calendar file (.ics)</button>
         <p class="muted small">Open the file on your phone to import it. If you pause the campaign or change the training time, download it again and replace the old events.</p>`)}
     </div>`;
   },
   async mount() {
+    if (NT.support().native) {
+      const n = await NT.nativePendingCount();
+      if (n !== nativePending) { nativePending = n; rerender(); }
+      return;
+    }
     if (periodic == null) { periodic = await NT.periodicStatus(); if (periodic !== 'unsupported' && NT.permission() === 'granted' && periodic !== 'registered') { periodic = await NT.registerPeriodic(); } rerender(); }
   },
   actions: {
@@ -73,6 +100,10 @@ export default {
       rerender();
     },
     async test() { const r = await NT.testNotification(); toast(r === 'shown' ? 'Test notification sent.' : 'Notifications are not allowed.'); },
+    async exact() {
+      try { await plugin('LocalNotifications').changeExactNotificationSetting(); } catch { toast('Open Android Settings, Apps, Iron Soldier, Alarms and reminders.'); }
+      rerender();
+    },
     async toggle(el) { await NT.setReminder(el.dataset.id, { on: el.checked }); rerender(); },
     async setField(el) { if (!el.value) return; await NT.setReminder(el.dataset.id, { [el.dataset.f]: el.dataset.f === 'every' ? Number(el.value) : el.value }); rerender(); },
     async setTime(el) { if (!el.value) return; const times = [...S.notif.reminders.nutrition.times]; times[Number(el.dataset.i)] = el.value; await NT.setReminder('nutrition', { times: times.sort() }); rerender(); },
