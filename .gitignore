@@ -1,0 +1,3 @@
+# The end-to-end tests use real campaign dates as fixtures; they stay on this computer.
+tests/
+__pycache__/
