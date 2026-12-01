@@ -712,6 +712,7 @@ x('band_curl', 'Band biceps curl', {
 });
 x('db_row', 'One-arm dumbbell row', {
   cat: ['back', 'biceps'], prim: ['Lats', 'Upper back'], sec: ['Biceps', 'Rear shoulders'], lvl: 2, equip: 'dumbbells', per: 'arm',
+  load: 'kg', perHand: true, inc: 2, std: [0.2, 0.32, 0.45, 0.62, 0.8], role: 'c',
   needs: 'A sturdy chair or bed to support one hand',
   desc: 'One hand supported, row the dumbbell from a hang to the hip.',
   steps: ['Place one hand on a stable surface, back flat.', 'Let the dumbbell hang under the shoulder.', 'Row it toward the hip, elbow close to the body.', 'Lower under control.'],
@@ -719,17 +720,287 @@ x('db_row', 'One-arm dumbbell row', {
   easier: 'Lighter dumbbell', harder: 'Heavier dumbbell, pause at the top', regions: ['shoulder', 'elbow', 'lower_back'],
 });
 x('db_curl', 'Dumbbell biceps curl', {
-  cat: ['biceps'], prim: ['Biceps'], sec: ['Forearms'], lvl: 1, equip: 'dumbbells',
+  cat: ['biceps'], prim: ['Biceps'], sec: ['Forearms'], lvl: 1, equip: 'dumbbells', load: 'kg', perHand: true, inc: 1, std: [0.08, 0.15, 0.25, 0.38, 0.5],
   desc: 'Standing, curl the dumbbells toward the shoulders with elbows at your sides.',
   steps: ['Stand with dumbbells at your sides, palms forward.', 'Curl up without moving the elbows.', 'Lower over about three seconds.'],
   cues: ['No swinging.'], mistakes: ['Elbows drifting forward.'],
   easier: 'Lighter dumbbells', harder: 'Heavier dumbbells or slower lowering', regions: ['elbow', 'wrist'],
 });
 
+// ---------- Gym (shown in the plan on gym days). Weights are logged in kg; dumbbell weights are per hand. ----------
+// std: estimated 1RM as a multiple of bodyweight for beginner, novice, intermediate, advanced, elite (adult male).
+const g = (id, name, o) => x(id, name, { equip: 'gym', load: 'kg', inc: 2.5, role: 'c', ...o });
+g('bench_press', 'Barbell bench press', {
+  cat: ['chest', 'triceps'], prim: ['Chest'], sec: ['Triceps', 'Front shoulders'], lvl: 2, std: [0.5, 0.75, 1.0, 1.5, 2.0],
+  desc: 'The main horizontal press: lower the bar to the chest and press it back up.',
+  steps: ['Lie on the bench, eyes under the bar, feet flat on the floor.', 'Grip slightly wider than shoulders, squeeze the shoulder blades together.', 'Unrack and lower the bar to the lower chest with control.', 'Press back up over the shoulders.'],
+  cues: ['Shoulder blades pinched and down the whole set.', 'Forearms vertical at the bottom.', 'Use a spotter or safety pins when going heavy.'],
+  mistakes: ['Bouncing the bar off the chest.', 'Elbows flared to 90°.', 'Lifting the hips off the bench.'],
+  easier: 'db_bench_press', harder: 'Pause one second on the chest', regions: ['shoulder', 'elbow', 'wrist', 'chest'],
+});
+g('db_bench_press', 'Dumbbell bench press', {
+  cat: ['chest', 'triceps'], prim: ['Chest'], sec: ['Triceps', 'Front shoulders'], lvl: 2, perHand: true, inc: 2, std: [0.2, 0.32, 0.45, 0.65, 0.85],
+  desc: 'Pressing with dumbbells gives a longer range and lets each side work on its own.',
+  steps: ['Sit with the dumbbells on your thighs, then lie back and bring them to the chest.', 'Press up until the arms are straight.', 'Lower slowly to chest level.'],
+  cues: ['Dumbbells travel slightly together at the top.', 'Control the bottom stretch.'],
+  mistakes: ['Dropping the weights at the bottom.', 'Shoulders rolling forward.'],
+  easier: 'Lighter dumbbells or push-ups', harder: 'bench_press', regions: ['shoulder', 'elbow', 'wrist', 'chest'],
+});
+g('incline_db_press', 'Incline dumbbell press', {
+  cat: ['chest', 'shoulders'], prim: ['Upper chest'], sec: ['Front shoulders', 'Triceps'], lvl: 2, perHand: true, inc: 2, std: [0.17, 0.28, 0.4, 0.58, 0.75],
+  desc: 'Bench set to about 30°: shifts the work toward the upper chest and front shoulders.',
+  steps: ['Set the bench to about 30°.', 'Start with the dumbbells at the upper chest.', 'Press up and slightly together.', 'Lower under control.'],
+  cues: ['Keep the incline low; steeper turns it into a shoulder press.', 'Wrists stacked over elbows.'],
+  mistakes: ['Bench too steep.', 'Arching hard off the bench.'],
+  easier: 'Lighter dumbbells', harder: 'Two-second pause at the bottom', regions: ['shoulder', 'elbow', 'wrist', 'chest'],
+});
+g('close_grip_bench', 'Close-grip bench press', {
+  cat: ['triceps', 'chest'], prim: ['Triceps'], sec: ['Chest', 'Front shoulders'], lvl: 3, std: [0.4, 0.65, 0.85, 1.25, 1.65],
+  desc: 'Bench press with hands shoulder-width: one of the heaviest triceps builders.',
+  steps: ['Grip the bar at shoulder width.', 'Lower to the lower chest with elbows tucked.', 'Press up to full lockout.'],
+  cues: ['Elbows close to the body.', 'Hands not narrower than the shoulders (hard on the wrists).'],
+  mistakes: ['Grip too narrow.', 'Elbows flaring.'],
+  easier: 'triceps_pushdown', harder: 'Pause at the chest', regions: ['elbow', 'wrist', 'shoulder'],
+});
+g('chest_dip', 'Parallel bar dip', {
+  cat: ['chest', 'triceps'], prim: ['Lower chest', 'Triceps'], sec: ['Front shoulders'], lvl: 3, load: null, inc: 0,
+  desc: 'On dip bars, lower until the upper arms are parallel and press up. Lean forward for chest, stay upright for triceps.',
+  steps: ['Support yourself on straight arms between the bars.', 'Lean slightly forward and lower until the upper arms are parallel to the floor.', 'Press back to straight arms.'],
+  cues: ['Shoulders down, away from the ears.', 'Stop at parallel if the shoulders complain.'],
+  mistakes: ['Dropping too deep.', 'Swinging the legs.'],
+  easier: 'Assisted dip machine or bench dips', harder: 'Add weight with a belt', regions: ['shoulder', 'elbow', 'wrist', 'chest'],
+});
+g('lat_pulldown', 'Lat pulldown', {
+  cat: ['back', 'biceps'], prim: ['Lats'], sec: ['Biceps', 'Upper back'], lvl: 1, std: [0.45, 0.65, 0.9, 1.2, 1.5],
+  desc: 'Pull a wide bar to the upper chest. The main lat builder when pull-ups are not yet possible for sets of eight.',
+  steps: ['Sit with thighs under the pad, grip slightly wider than shoulders.', 'Lean back slightly and pull the bar to the upper chest.', 'Drive the elbows down toward the hips.', 'Let the bar rise until the arms are straight.'],
+  cues: ['Lead with the elbows, not the hands.', 'Chest up toward the bar.', 'Full stretch at the top.'],
+  mistakes: ['Leaning far back and swinging.', 'Pulling the bar behind the neck.'],
+  easier: 'Lighter weight', harder: 'pullup', regions: ['shoulder', 'elbow'],
+});
+g('close_grip_pulldown', 'Close-grip pulldown', {
+  cat: ['back', 'biceps'], prim: ['Lats'], sec: ['Biceps'], lvl: 1, std: [0.45, 0.65, 0.9, 1.2, 1.5], grip: 'close',
+  desc: 'A narrow neutral handle lets the lats work through a longer range and brings in more biceps.',
+  steps: ['Attach a close neutral handle and sit under the pad.', 'Pull the handle to the lower chest.', 'Return to a full stretch.'],
+  cues: ['Elbows close to the ribs.', 'Squeeze the lats at the bottom.'],
+  mistakes: ['Short range at the top.', 'Rounding forward.'],
+  easier: 'Lighter weight', harder: 'chinup', regions: ['shoulder', 'elbow'],
+});
+g('seated_cable_row', 'Seated cable row', {
+  cat: ['back', 'biceps'], prim: ['Upper back', 'Lats'], sec: ['Biceps', 'Rear shoulders'], lvl: 1, std: [0.45, 0.7, 0.95, 1.3, 1.65],
+  desc: 'Row a cable handle to the belly with a tall torso. Builds back thickness.',
+  steps: ['Sit with feet on the platform, knees soft, back tall.', 'Pull the handle to the belly, elbows back.', 'Squeeze the shoulder blades for a second.', 'Return until the arms are straight.'],
+  cues: ['Torso stays still.', 'Shoulders down, chest up.'],
+  mistakes: ['Rocking the torso.', 'Shrugging.'],
+  easier: 'Lighter weight', harder: 'Two-second squeeze', regions: ['shoulder', 'elbow', 'lower_back'],
+});
+g('barbell_row', 'Barbell row', {
+  cat: ['back', 'biceps'], prim: ['Upper back', 'Lats'], sec: ['Biceps', 'Lower back'], lvl: 3, std: [0.5, 0.7, 0.95, 1.25, 1.55],
+  desc: 'Bent over with a flat back, row the bar to the lower ribs.',
+  steps: ['Hinge until the torso is about 30° above horizontal, knees soft.', 'Let the bar hang under the shoulders.', 'Row it to the lower ribs.', 'Lower under control.'],
+  cues: ['Back flat, braced.', 'Elbows drive back past the body.'],
+  mistakes: ['Standing up during the set.', 'Rounding the back.'],
+  easier: 'seated_cable_row', harder: 'Pause at the top', regions: ['lower_back', 'shoulder', 'elbow'],
+});
+g('straight_arm_pulldown', 'Straight-arm pulldown', {
+  cat: ['back'], prim: ['Lats'], sec: ['Triceps (long head)', 'Core'], lvl: 1, role: 'i', inc: 2.5, std: [0.15, 0.25, 0.38, 0.52, 0.68],
+  desc: 'Arms stay straight while the lats sweep the bar from eye level to the thighs. Isolates the lats.',
+  steps: ['Stand facing a high cable, hinge slightly.', 'Hold the bar with straight arms at eye level.', 'Sweep it down to the thighs.', 'Return slowly.'],
+  cues: ['Arms straight, slight elbow bend.', 'Feel it under the armpits.'],
+  mistakes: ['Bending the elbows (turns into a pushdown).'],
+  easier: 'Lighter weight', harder: 'Pause at the thighs', regions: ['shoulder'],
+});
+g('face_pull', 'Face pull', {
+  cat: ['shoulders', 'back'], prim: ['Rear shoulders', 'Upper back'], sec: ['Rotator cuff'], lvl: 1, role: 'i', std: [0.12, 0.2, 0.3, 0.42, 0.55],
+  desc: 'Pull a rope to the face with high elbows. Keeps the shoulders healthy under heavy pressing.',
+  steps: ['Set a rope at face height.', 'Pull it toward the forehead, elbows high and wide.', 'Rotate the hands back at the end.', 'Return slowly.'],
+  cues: ['Elbows at shoulder height or higher.', 'Light weight, perfect form.'],
+  mistakes: ['Going heavy and leaning back.'],
+  easier: 'Lighter weight', harder: 'Pause two seconds at the face', regions: ['shoulder'],
+});
+g('overhead_press', 'Standing overhead press', {
+  cat: ['shoulders', 'triceps'], prim: ['Shoulders'], sec: ['Triceps', 'Upper chest', 'Core'], lvl: 3, std: [0.35, 0.55, 0.75, 1.0, 1.3],
+  desc: 'Press the bar from the shoulders to overhead while standing. The king of shoulder size and strength.',
+  steps: ['Bar on the front of the shoulders, grip just outside them.', 'Brace the abs and squeeze the glutes.', 'Press straight up, moving the head back slightly to clear the bar.', 'Lock out overhead and lower to the shoulders.'],
+  cues: ['Ribs down, no leaning back.', 'Bar travels in a straight line.'],
+  mistakes: ['Arching the lower back.', 'Pressing in front of the face.'],
+  easier: 'db_shoulder_press', harder: 'Pause at the forehead', regions: ['shoulder', 'elbow', 'wrist', 'lower_back'],
+});
+g('db_shoulder_press', 'Seated dumbbell shoulder press', {
+  cat: ['shoulders', 'triceps'], prim: ['Shoulders'], sec: ['Triceps'], lvl: 2, perHand: true, inc: 2, std: [0.15, 0.25, 0.35, 0.5, 0.65],
+  desc: 'Seated with back support, press dumbbells from shoulder height to overhead.',
+  steps: ['Sit with the backrest upright, dumbbells at shoulder height.', 'Press up until the arms are straight.', 'Lower to ear level.'],
+  cues: ['Forearms vertical.', 'Back against the pad.'],
+  mistakes: ['Clashing the dumbbells.', 'Arching away from the pad.'],
+  easier: 'Lighter dumbbells', harder: 'overhead_press', regions: ['shoulder', 'elbow', 'wrist'],
+});
+g('arnold_press', 'Arnold press', {
+  cat: ['shoulders'], prim: ['Front shoulders', 'Side shoulders'], sec: ['Triceps'], lvl: 2, perHand: true, inc: 2, std: [0.12, 0.2, 0.3, 0.42, 0.55],
+  desc: 'A dumbbell press that starts palms-in in front of the face and rotates to palms-forward overhead.',
+  steps: ['Start with dumbbells in front of the face, palms toward you.', 'Rotate the palms forward as you press up.', 'Reverse the rotation on the way down.'],
+  cues: ['Smooth rotation.', 'Full range.'],
+  mistakes: ['Rushing the rotation.'],
+  easier: 'db_shoulder_press', harder: 'Slower lowering', regions: ['shoulder', 'elbow'],
+});
+g('lateral_raise', 'Dumbbell lateral raise', {
+  cat: ['shoulders'], prim: ['Side shoulders'], sec: ['Traps'], lvl: 1, role: 'i', perHand: true, inc: 1, view: 'front', std: [0.05, 0.08, 0.12, 0.17, 0.23],
+  desc: 'Raise the dumbbells out to the sides to shoulder height. The exercise for wider, rounder shoulders.',
+  steps: ['Stand with dumbbells at your sides, slight bend in the elbows.', 'Raise them out to the sides to shoulder height.', 'Lower slowly.'],
+  cues: ['Lead with the elbows.', 'Pinkies slightly up is fine; do not shrug.', 'Light weight, strict reps.'],
+  mistakes: ['Swinging with the hips.', 'Raising above shoulder height with the traps.'],
+  easier: 'Lighter dumbbells', harder: 'Three-second lowering', regions: ['shoulder'],
+});
+g('barbell_curl', 'Barbell curl', {
+  cat: ['biceps'], prim: ['Biceps'], sec: ['Forearms'], lvl: 1, role: 'i', inc: 2.5, std: [0.2, 0.35, 0.5, 0.7, 0.95],
+  desc: 'Curl a barbell from the thighs to the shoulders with the elbows pinned.',
+  steps: ['Stand tall, bar at the thighs, palms forward at shoulder width.', 'Curl up without moving the elbows.', 'Squeeze at the top.', 'Lower over two to three seconds.'],
+  cues: ['Elbows stay at your sides.', 'No body swing.'],
+  mistakes: ['Swinging the torso.', 'Elbows drifting forward.'],
+  easier: 'db_curl', harder: 'Slow three-second lowering', regions: ['elbow', 'wrist'],
+});
+g('hammer_curl', 'Hammer curl', {
+  cat: ['biceps'], prim: ['Biceps (brachialis)', 'Forearms'], sec: [], lvl: 1, role: 'i', perHand: true, inc: 1, std: [0.08, 0.15, 0.25, 0.37, 0.5],
+  desc: 'Curl with palms facing each other. Builds the brachialis, which pushes the biceps up and thickens the arm.',
+  steps: ['Hold dumbbells at your sides, palms facing in.', 'Curl up keeping the neutral grip.', 'Lower slowly.'],
+  cues: ['Thumbs up the whole time.', 'Elbows pinned.'],
+  mistakes: ['Swinging.'],
+  easier: 'Lighter dumbbells', harder: 'Heavier, slower lowering', regions: ['elbow', 'wrist'],
+});
+g('incline_db_curl', 'Incline dumbbell curl', {
+  cat: ['biceps'], prim: ['Biceps (long head)'], sec: ['Forearms'], lvl: 2, role: 'i', perHand: true, inc: 1, std: [0.06, 0.12, 0.2, 0.3, 0.4],
+  desc: 'Lying back on an incline bench, the arms hang behind the body and the biceps work from a full stretch.',
+  steps: ['Set the bench to about 60° and lie back.', 'Let the dumbbells hang straight down.', 'Curl up without moving the upper arms.', 'Lower to a full stretch.'],
+  cues: ['Upper arms stay vertical.', 'Slow stretch at the bottom.'],
+  mistakes: ['Bringing the elbows forward.'],
+  easier: 'db_curl', harder: 'Pause at the bottom', regions: ['elbow', 'shoulder'],
+});
+g('preacher_curl', 'Preacher curl', {
+  cat: ['biceps'], prim: ['Biceps'], sec: ['Forearms'], lvl: 1, role: 'i', inc: 2.5, std: [0.15, 0.28, 0.42, 0.6, 0.8],
+  desc: 'Upper arms rest on an angled pad so the biceps cannot cheat.',
+  steps: ['Sit at the preacher bench, armpits on the top of the pad.', 'Curl the bar up.', 'Lower until the arms are almost straight.'],
+  cues: ['Control the bottom; do not drop into a locked elbow.'],
+  mistakes: ['Lifting the elbows off the pad.'],
+  easier: 'Lighter weight', harder: 'Slow lowering', regions: ['elbow', 'wrist'],
+});
+g('cable_curl', 'Cable curl', {
+  cat: ['biceps'], prim: ['Biceps'], sec: ['Forearms'], lvl: 1, role: 'i', inc: 2.5, std: [0.15, 0.28, 0.42, 0.6, 0.8],
+  desc: 'Curl a bar from a low pulley. The cable keeps tension on the biceps at the top and bottom.',
+  steps: ['Stand facing a low pulley with a straight bar.', 'Curl it to the shoulders.', 'Lower slowly.'],
+  cues: ['Elbows fixed at the sides.'], mistakes: ['Leaning back.'],
+  easier: 'Lighter weight', harder: 'Squeeze two seconds at the top', regions: ['elbow', 'wrist'],
+});
+g('triceps_pushdown', 'Triceps pushdown', {
+  cat: ['triceps'], prim: ['Triceps'], sec: [], lvl: 1, role: 'i', inc: 2.5, std: [0.25, 0.4, 0.6, 0.85, 1.1],
+  desc: 'Push a cable bar or rope down to full lockout with the elbows pinned.',
+  steps: ['Face a high pulley, elbows at your sides.', 'Push the bar down until the arms are straight.', 'Return until the forearms are just above parallel.'],
+  cues: ['Elbows do not move.', 'Squeeze at lockout.'], mistakes: ['Leaning over the bar to push with bodyweight.'],
+  easier: 'Lighter weight', harder: 'Single-arm, slower', regions: ['elbow'],
+});
+g('overhead_triceps_extension', 'Overhead triceps extension', {
+  cat: ['triceps'], prim: ['Triceps (long head)'], sec: [], lvl: 2, role: 'i', inc: 2, std: [0.12, 0.2, 0.3, 0.42, 0.55],
+  desc: 'With a dumbbell held overhead in both hands, lower it behind the head and extend. Trains the biggest part of the triceps.',
+  steps: ['Hold one dumbbell overhead with both hands.', 'Lower it behind your head, elbows pointing up.', 'Extend back to straight arms.'],
+  cues: ['Elbows stay narrow.', 'Ribs down.'], mistakes: ['Elbows flaring wide.', 'Arching the back.'],
+  easier: 'Lighter dumbbell', harder: 'Slower lowering', regions: ['elbow', 'shoulder'],
+});
+g('skull_crusher', 'Skull crusher', {
+  cat: ['triceps'], prim: ['Triceps'], sec: [], lvl: 2, role: 'i', inc: 2.5, std: [0.2, 0.32, 0.45, 0.65, 0.85],
+  desc: 'Lying on a bench, lower an EZ bar toward the forehead by bending only the elbows, then extend.',
+  steps: ['Lie on the bench holding the bar over the shoulders.', 'Bend the elbows to lower it toward the forehead.', 'Extend back up.'],
+  cues: ['Upper arms stay still, angled slightly back.', 'Control every rep.'], mistakes: ['Moving the shoulders.', 'Going too heavy for the elbows.'],
+  easier: 'triceps_pushdown', harder: 'Lower behind the head for more stretch', regions: ['elbow'],
+});
+g('back_squat', 'Barbell back squat', {
+  cat: ['legs', 'glutes'], prim: ['Quadriceps', 'Glutes'], sec: ['Hamstrings', 'Core'], lvl: 3, inc: 5, std: [0.75, 1.25, 1.5, 2.0, 2.5],
+  desc: 'Bar on the upper back, squat to at least parallel. The foundation of leg strength.',
+  steps: ['Bar on the upper back, feet shoulder-width.', 'Brace, then sit down between your heels.', 'Reach at least parallel.', 'Drive up through the whole foot.'],
+  cues: ['Brace before every rep.', 'Knees follow the toes.', 'Use safety bars in the rack.'],
+  mistakes: ['Heels lifting.', 'Knees caving.', 'Rounding at the bottom.'],
+  easier: 'goblet_squat', harder: 'Pause at the bottom', regions: ['knee', 'hip', 'lower_back'],
+});
+g('goblet_squat', 'Goblet squat', {
+  cat: ['legs', 'glutes'], prim: ['Quadriceps', 'Glutes'], sec: ['Core'], lvl: 1, inc: 2, std: [0.15, 0.25, 0.4, 0.55, 0.7],
+  desc: 'Hold a dumbbell at the chest and squat deep. Teaches a great squat position.',
+  steps: ['Hold a dumbbell vertically against the chest.', 'Squat down with elbows inside the knees.', 'Stand back up.'],
+  cues: ['Chest tall.', 'Deep but controlled.'], mistakes: ['Dumbbell drifting away from the chest.'],
+  easier: 'squat', harder: 'back_squat', regions: ['knee', 'hip'],
+});
+g('romanian_deadlift', 'Romanian deadlift', {
+  cat: ['legs', 'glutes', 'back'], prim: ['Hamstrings', 'Glutes'], sec: ['Lower back', 'Grip'], lvl: 2, inc: 5, std: [0.6, 0.9, 1.2, 1.6, 2.0],
+  desc: 'Push the hips back with soft knees and a flat back, lowering the bar along the legs. Builds the hamstrings and glutes.',
+  steps: ['Stand with the bar at the thighs.', 'Push the hips back, bar sliding down the legs.', 'Stop when the hamstrings are fully stretched, around mid-shin.', 'Drive the hips forward to stand.'],
+  cues: ['Back flat, neck neutral.', 'Bar stays touching the legs.'], mistakes: ['Rounding the back.', 'Squatting the weight down.'],
+  easier: 'good_morning', harder: 'Slower lowering', regions: ['lower_back', 'thigh'],
+});
+g('leg_press', 'Leg press', {
+  cat: ['legs', 'glutes'], prim: ['Quadriceps', 'Glutes'], sec: ['Hamstrings'], lvl: 1, inc: 10, std: [1.0, 1.75, 2.5, 3.5, 4.5],
+  desc: 'Push the platform away on the leg press machine. Lets you train the legs hard with the back supported.',
+  steps: ['Sit with the back flat on the pad, feet shoulder-width on the platform.', 'Lower until the knees are at about 90°.', 'Press back up without locking the knees.'],
+  cues: ['Lower back stays on the pad.', 'Knees track the toes.'], mistakes: ['Lowering so deep the hips lift.', 'Locking the knees hard.'],
+  easier: 'Lighter weight', harder: 'Single-leg', regions: ['knee', 'hip', 'lower_back'],
+});
+g('leg_curl', 'Lying leg curl', {
+  cat: ['legs'], prim: ['Hamstrings'], sec: ['Calves'], lvl: 1, role: 'i', inc: 2.5, std: [0.25, 0.4, 0.55, 0.75, 0.95],
+  desc: 'Curl the pad toward the glutes on the leg curl machine.',
+  steps: ['Lie face down, pad just above the heels.', 'Curl the heels toward the glutes.', 'Lower slowly.'],
+  cues: ['Hips stay on the pad.'], mistakes: ['Lifting the hips to cheat.'],
+  easier: 'hamstring_walkout', harder: 'Slower lowering', regions: ['knee', 'thigh'],
+});
+g('leg_extension', 'Leg extension', {
+  cat: ['legs'], prim: ['Quadriceps'], sec: [], lvl: 1, role: 'i', inc: 2.5, std: [0.3, 0.5, 0.7, 0.95, 1.2],
+  desc: 'Extend the knees against the pad. Isolates the quadriceps.',
+  steps: ['Sit with the pad on the lower shins.', 'Straighten the legs.', 'Lower under control.'],
+  cues: ['Squeeze at the top.'], mistakes: ['Kicking the weight up.'],
+  easier: 'Lighter weight', harder: 'Pause at the top', regions: ['knee'],
+});
+g('standing_calf_raise', 'Standing calf raise', {
+  cat: ['legs'], prim: ['Calves'], sec: [], lvl: 1, role: 'i', inc: 5, std: [0.5, 0.85, 1.2, 1.6, 2.0],
+  desc: 'Calf raise on the machine or holding weight, from a full stretch to full height.',
+  steps: ['Balls of the feet on the platform edge.', 'Lower the heels into a stretch.', 'Rise as high as possible.'],
+  cues: ['Pause at the bottom and top.'], mistakes: ['Bouncing.'],
+  easier: 'calf_raise', harder: 'Single-leg with a dumbbell', regions: ['ankle', 'calf'],
+});
+g('hip_thrust', 'Barbell hip thrust', {
+  cat: ['glutes'], prim: ['Glutes'], sec: ['Hamstrings'], lvl: 2, inc: 5, std: [0.75, 1.25, 1.75, 2.3, 2.9],
+  desc: 'Shoulders on a bench, bar across the hips, drive the hips up.',
+  steps: ['Sit with the upper back against the bench, bar over the hips (use a pad).', 'Drive the hips up until the body is flat from shoulders to knees.', 'Squeeze the glutes, then lower.'],
+  cues: ['Chin tucked, ribs down.', 'Shins vertical at the top.'], mistakes: ['Overarching the lower back.'],
+  easier: 'glute_bridge', harder: 'Pause two seconds at the top', regions: ['hip', 'lower_back'],
+});
+g('walking_lunge', 'Dumbbell walking lunge', {
+  cat: ['legs', 'glutes'], prim: ['Quadriceps', 'Glutes'], sec: ['Adductors'], lvl: 2, perHand: true, per: 'leg', inc: 2, std: [0.1, 0.2, 0.3, 0.42, 0.55],
+  desc: 'Walk forward in lunges holding dumbbells.',
+  steps: ['Hold dumbbells at your sides.', 'Step forward into a lunge, back knee near the floor.', 'Drive up and step through into the next lunge.'],
+  cues: ['Long steps, upright torso.'], mistakes: ['Front knee caving.'],
+  easier: 'reverse_lunge', harder: 'Heavier dumbbells', regions: ['knee', 'hip'],
+});
+g('hanging_leg_raise', 'Hanging leg raise', {
+  cat: ['abs'], prim: ['Lower abs', 'Hip flexors'], sec: ['Grip'], lvl: 3, load: null, inc: 0,
+  desc: 'Hanging from a bar, raise straight legs to hip height or higher.',
+  steps: ['Hang with straight arms.', 'Raise straight legs to at least horizontal.', 'Lower without swinging.'],
+  cues: ['Curl the pelvis at the top.'], mistakes: ['Swinging.'],
+  easier: 'hanging_knee_raise', harder: 'Toes to bar', regions: ['shoulder', 'lower_back'],
+});
+g('cable_crunch', 'Cable crunch', {
+  cat: ['abs'], prim: ['Abs'], sec: [], lvl: 1, role: 'i', inc: 2.5, std: [0.3, 0.5, 0.7, 0.95, 1.2],
+  desc: 'Kneeling under a high pulley, crunch down by curling the spine.',
+  steps: ['Kneel facing the pulley, rope beside your head.', 'Curl the ribs toward the hips.', 'Return slowly.'],
+  cues: ['Move the spine, not the hips.'], mistakes: ['Sitting back on the heels to pull with bodyweight.'],
+  easier: 'Lighter weight', harder: 'Pause at the bottom', regions: ['lower_back', 'abdomen'],
+});
+
 export const EXERCISES = LIST;
 export const EX = Object.fromEntries(LIST.map((e) => [e.id, e]));
 
-export const isAvailable = (ex, equipment) => !ex.equip || !!(equipment && equipment[ex.equip]);
+/** Can this exercise be done here? At the gym everything is available; at home only bodyweight plus owned equipment. */
+export const isAvailable = (ex, equipment, place = 'home') => place === 'gym' || !ex.equip || (ex.equip !== 'gym' && !!(equipment && equipment[ex.equip]));
+
+export const isWeighted = (ex) => ex?.load === 'kg';
+
+/** Estimated one-rep max (Epley). */
+export const e1rm = (kg, reps) => (kg > 0 && reps > 0 ? kg * (1 + reps / 30) : 0);
+
+export const EQUIPMENT_LABEL = { ...{ bar: 'Pull-up bar', band: 'Resistance band', dumbbells: 'Dumbbells' }, gym: 'Gym' };
 
 /** Resolve an easier/harder field: an exercise id becomes a link, anything else is advice text. */
 export const variation = (v) => (v && EX[v] ? { id: v, name: EX[v].name } : v ? { text: v } : null);

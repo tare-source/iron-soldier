@@ -4,6 +4,7 @@ import { todayKey, fmt, addDays } from '../dates.js';
 import * as N from '../nutrition.js';
 import { esc, icon, num, bar, toast, openSheet, formData, numOrNull, confirmSheet } from '../ui.js';
 import { header, panel, note, seg } from './common.js';
+import { decodePhoto, lookup, savedFood, validCode } from '../barcode.js';
 import { rerender } from '../router.js';
 
 let day = null;
@@ -30,7 +31,7 @@ function foodSheet(slot) {
   openSheet({
     title: `Add to ${slot.toLowerCase()}`,
     size: 'wide',
-    body: `<div class="tabs small" role="tablist"><button class="on" data-act="tab" data-t="search">Search foods</button><button data-act="tab" data-t="manual">Manual entry</button><button data-act="tab" data-t="custom">New custom food</button></div>
+    body: `<div class="tabs small" role="tablist"><button class="on" data-act="tab" data-t="search">Search</button><button data-act="tab" data-t="manual">Manual</button><button data-act="tab" data-t="custom">New food</button><button data-act="tab" data-t="scan">${icon('camera')} Scan barcode</button></div>
       <div data-pane="search"><input type="search" class="input" placeholder="Search: egg, quark, rice…" data-input="q" autofocus>
         <ul class="pick-list" id="food-list">${listHTML()}</ul>
         <form id="food-amount" data-submit="addFood" hidden class="stack"><p id="food-name" class="lead"></p>
@@ -40,7 +41,14 @@ function foodSheet(slot) {
         <label class="field"><span>Name</span><input name="name" required maxlength="80"></label>
         <div class="grid4"><label class="field"><span>kcal</span><input name="kcal" type="number" min="0" step="1" required></label><label class="field"><span>Protein g</span><input name="p" type="number" min="0" step="0.1" required></label><label class="field"><span>Carbs g</span><input name="c" type="number" min="0" step="0.1" value="0"></label><label class="field"><span>Fat g</span><input name="f" type="number" min="0" step="0.1" value="0"></label></div>
         <button class="btn primary" type="submit">Add</button></form>
+      <div data-pane="scan" hidden class="stack">
+        <p class="muted small">Photograph the barcode on the package. The photo is read on your phone and not uploaded; only the barcode number is sent to Open Food Facts, a free public food database, to look up the values.</p>
+        <label class="btn primary file-btn">${icon('camera')} Photograph the barcode<input type="file" accept="image/*" capture="environment" data-change="scanPhoto"></label>
+        <form data-submit="lookupCode" class="scan-code"><label class="field"><span>Or type the barcode number</span><input name="code" inputmode="numeric" autocomplete="off" pattern="[0-9 ]{8,17}" maxlength="17" required></label><button class="btn ghost" type="submit">Look up</button></form>
+        <div id="scan-out" aria-live="polite"></div>
+      </div>
       <form data-pane="custom" hidden data-submit="saveCustom" class="stack"><p class="muted small">Values per 100 g from the package label. Custom foods appear in search.</p>
+        <input type="hidden" name="barcode" value="">
         <label class="field"><span>Name</span><input name="name" required maxlength="80"></label>
         <div class="grid4"><label class="field"><span>kcal</span><input name="kcal" type="number" min="0" step="1" required></label><label class="field"><span>Protein</span><input name="p" type="number" min="0" step="0.1" required></label><label class="field"><span>Carbs</span><input name="c" type="number" min="0" step="0.1" required></label><label class="field"><span>Fat</span><input name="f" type="number" min="0" step="0.1" required></label></div>
         <button class="btn primary" type="submit">Save food</button></form>`,
@@ -78,9 +86,58 @@ function foodSheet(slot) {
         await N.addItem(k, { slot, name: d.name.trim(), kcal: Number(d.kcal) || 0, p: Number(d.p) || 0, c: Number(d.c) || 0, f: Number(d.f) || 0 });
         api.close(); toast('Added.'); rerender();
       },
+      async scanPhoto(el, _, api) {
+        const file = el.files?.[0];
+        el.value = '';
+        if (!file) return;
+        const out = api.el.querySelector('#scan-out');
+        out.innerHTML = '<p class="muted">Reading the barcode…</p>';
+        let code = null;
+        try { code = await decodePhoto(file); } catch (e) { out.innerHTML = note('caution', esc(e.message)); return; }
+        if (!code) { out.innerHTML = note('caution', 'No barcode found in the photo. Hold the phone steady, let the barcode fill most of the picture and avoid glare. Or type the number below the bars.'); return; }
+        api.el.querySelector('.scan-code input[name=code]').value = code;
+        await this.lookupCode(api.el.querySelector('.scan-code'), null, api);
+      },
+      async lookupCode(form, _, api) {
+        const code = String(formData(form).code || '').replace(/\D/g, '');
+        const out = api.el.querySelector('#scan-out');
+        if (!validCode(code)) { out.innerHTML = note('caution', 'That is not a valid product barcode. Check the digits.'); return; }
+        const known = savedFood(code);
+        if (known) { this.showFood(known, api); toast(`${known.name}: saved earlier.`); return; }
+        out.innerHTML = `<p class="muted">Looking up ${esc(code)}…</p>`;
+        const r = await lookup(code);
+        if (r.error) { out.innerHTML = note('caution', esc(r.error)); return; }
+        if (!r.found || !r.complete) {
+          const f = r.food || {};
+          const cf = api.el.querySelector('[data-pane=custom]');
+          cf.elements.barcode.value = code;
+          cf.elements.name.value = f.name || '';
+          for (const k of ['kcal', 'p', 'c', 'f']) cf.elements[k].value = f[k] ?? '';
+          api.el.querySelector('[data-t=custom]').click();
+          cf.querySelector('p.muted').textContent = r.found ? 'Open Food Facts has this product but not all values. Fill in the missing ones from the label (per 100 g).' : 'This product is not in Open Food Facts yet. Enter the values from the label (per 100 g); it is saved with the barcode for next time.';
+          return;
+        }
+        const f = r.food;
+        out.innerHTML = `<div class="scan-card"><p class="lead">${esc(f.name)}</p><p>Per 100 g: ${f.kcal} kcal, ${f.p} g protein, ${f.c} g carbs, ${f.f} g fat${f.serving ? `. Serving ${f.serving.g} g` : ''}.</p>
+          <p class="muted small">From Open Food Facts, barcode ${esc(code)}. Check it against the label.</p>
+          <button class="btn primary" data-act="useScanned">Save and choose amount</button></div>`;
+        api.scanned = f;
+      },
+      async useScanned(_, __, api) {
+        const f = api.scanned;
+        if (!f) return;
+        const food = { id: `u_${uid()}`, name: f.name, kcal: f.kcal, p: f.p, c: f.c, f: f.f, barcode: f.barcode, serving: f.serving, group: 'custom', source: 'Open Food Facts' };
+        await saveFood(food);
+        this.showFood(food, api);
+      },
+      showFood(food, api) {
+        api.el.querySelector('[data-t=search]').click();
+        api.el.querySelector('#food-list').innerHTML = listHTML(food.name);
+        this.choose({ dataset: { id: food.id } }, null, api);
+      },
       async saveCustom(form, _, api) {
         const d = formData(form);
-        await saveFood({ id: `u_${uid()}`, name: d.name.trim(), kcal: Number(d.kcal), p: Number(d.p), c: Number(d.c), f: Number(d.f), group: 'custom' });
+        await saveFood({ id: `u_${uid()}`, name: d.name.trim(), kcal: Number(d.kcal), p: Number(d.p), c: Number(d.c), f: Number(d.f), group: 'custom', ...(validCode(d.barcode) ? { barcode: d.barcode } : {}) });
         toast('Custom food saved.');
         api.el.querySelector('[data-t=search]').click();
         api.el.querySelector('#food-list').innerHTML = listHTML(d.name);

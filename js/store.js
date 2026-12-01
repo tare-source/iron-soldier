@@ -15,6 +15,8 @@ export const DEFAULTS = {
     equipment: { bar: false, band: false, dumbbells: false },
     activity: 1.55,
     onboarded: false,
+    place: 'home',        // usual training place: 'home' | 'gym'
+    placeByDay: {},       // weekday (1-6) -> 'home' | 'gym', overrides `place`
   },
   settings: {
     restDefault: 90,
@@ -56,13 +58,15 @@ export const DEFAULTS = {
     extraDeload: [],   // campaign week numbers turned into recovery weeks
     dayChoice: {},     // key -> session override (e.g. 'hell' instead of an assessment)
     restDays: {},      // key -> reason for an unplanned rest day
+    placeChoice: {},   // key -> 'home' | 'gym' chosen for that day
   },
   plan: {},            // `${phase}:${session}` -> edited template
   dismissed: {},       // suggestion ids the user dismissed
+  service: { rankSeen: 1, medalsSeen: [] }, // last rank and medals you were shown, for the promotion notice
 };
 
 export const S = {
-  profile: null, settings: null, targets: null, notif: null, campaign: null, plan: null, dismissed: null,
+  profile: null, settings: null, targets: null, notif: null, campaign: null, plan: null, dismissed: null, service: null,
   active: null,
   workouts: [], measurements: [], recovery: {}, nutrition: {}, pain: [], foods: [],
   photoMeta: [],
@@ -92,7 +96,7 @@ export async function loadAll() {
   await db.open();
   const kvRows = await db.all('kv');
   const kv = Object.fromEntries(kvRows.map((r) => [r.key, r.value]));
-  for (const key of ['profile', 'settings', 'targets', 'notif', 'campaign', 'plan', 'dismissed']) {
+  for (const key of ['profile', 'settings', 'targets', 'notif', 'campaign', 'plan', 'dismissed', 'service']) {
     S[key] = merge(DEFAULTS[key], kv[key]);
   }
   S.active = kv.active || null;
@@ -118,6 +122,7 @@ export const saveNotif = (n) => setKV('notif', n);
 export const saveCampaign = (c) => setKV('campaign', c);
 export const savePlan = (p) => setKV('plan', p);
 export const saveDismissed = (d) => setKV('dismissed', d);
+export const saveService = (v) => setKV('service', v);
 
 export async function saveActive(a) {
   S.active = a;

@@ -2,7 +2,7 @@
 import { S } from './store.js';
 import { dayInfo, allDays } from './campaign.js';
 import { todayKey, mondayOf, addDays } from './dates.js';
-import { EX, PER_FACTOR } from './data/exercises.js';
+import { EX, e1rm } from './data/exercises.js';
 
 export const workoutsOn = (key) => S.workouts.filter((w) => w.date === key);
 export const isTraining = (session) => session && session !== 'recovery';
@@ -19,11 +19,11 @@ export function dayStatus(key, today = todayKey()) {
   if (info.status !== 'active') return info.status;
   const all = workoutsOn(key);
   if (info.session === 'recovery') {
-    if (all.some((w) => w.status === 'complete') || S.recovery[key]?.recoveryDone) return 'complete';
+    if (all.some((w) => w.status === 'complete' && !w.extra) || S.recovery[key]?.recoveryDone) return 'complete';
     return key < today ? 'rest' : key === today ? 'today' : 'future';
   }
   // Only training sessions count for a training day; a stretching routine does not.
-  const ws = all.filter((w) => w.mode !== 'routine');
+  const ws = all.filter((w) => w.mode !== 'routine' && !w.extra);
   if (ws.some((w) => w.status === 'complete')) return 'complete';
   if (S.campaign.restDays[key]) return 'rest-taken';
   if (ws.length) return 'partial';
@@ -73,7 +73,12 @@ export function weekProgress(key = todayKey()) {
   return { days, done: training.filter((d) => d.status === 'complete').length, total: training.length };
 }
 
-const valueOf = (set) => (set.reps ?? set.sec ?? 0);
+/** Comparable value of a set: estimated 1RM for weighted lifts (null when no weight was logged), else reps or seconds. */
+export function valueOf(set) {
+  const ex = EX[set.ex];
+  if (ex?.load === 'kg') return set.kg != null && set.reps ? Math.round(e1rm(set.kg, set.reps) * 10) / 10 : null;
+  return set.reps ?? set.sec ?? 0;
+}
 
 function* setsFor(exId, { excludeId, modes } = {}) {
   for (const w of S.workouts) {
@@ -88,10 +93,13 @@ function* setsFor(exId, { excludeId, modes } = {}) {
   }
 }
 
-/** Highest single-set value (reps, or seconds for holds) ever logged. */
+/** Highest single-set value ever logged: reps, seconds for holds, or estimated 1RM (kg) for weighted lifts. */
 export function bestSet(exId, opts = {}) {
   let best = null;
-  for (const { s } of setsFor(exId, opts)) best = Math.max(best ?? 0, valueOf(s));
+  for (const { s } of setsFor(exId, opts)) {
+    const v = valueOf(s);
+    if (v != null) best = Math.max(best ?? 0, v);
+  }
   return best;
 }
 
@@ -99,21 +107,24 @@ export function bestSet(exId, opts = {}) {
 export function recentSessions(exId, k = 3, { excludeId } = {}) {
   const map = new Map();
   for (const { w, s } of setsFor(exId, { excludeId, modes: ['sets'] })) {
-    if (!map.has(w.id)) map.set(w.id, { id: w.id, date: w.date, at: w.finishedAt || 0, values: [], range: null });
-    map.get(w.id).values.push(valueOf(s));
-    if (s.range) map.get(w.id).range = s.range;
+    if (!map.has(w.id)) map.set(w.id, { id: w.id, date: w.date, at: w.finishedAt || 0, values: [], sets: [], range: null });
+    const row = map.get(w.id);
+    row.values.push(s.reps ?? s.sec ?? 0);
+    row.sets.push({ reps: s.reps ?? null, sec: s.sec ?? null, kg: s.kg ?? null });
+    if (s.range) row.range = s.range;
   }
   return [...map.values()].sort((a, b) => b.at - a.at).slice(0, k);
 }
 
-/** Per-session best and total for charts. */
+/** Per-session best and total (reps, or kg × reps volume for weighted lifts) for charts. */
 export function exerciseTimeline(exId) {
   const map = new Map();
-  for (const { w, e, s } of setsFor(exId)) {
-    const row = map.get(w.id) || { date: w.date, at: w.finishedAt || 0, best: 0, total: 0, mode: w.mode };
+  for (const { w, s } of setsFor(exId)) {
     const v = valueOf(s);
+    if (v == null) continue;
+    const row = map.get(w.id) || { date: w.date, at: w.finishedAt || 0, best: 0, total: 0, mode: w.mode };
     row.best = Math.max(row.best, v);
-    row.total += v * (PER_FACTOR[e.per] && e.per !== 'position' ? 1 : 1);
+    row.total += s.kg != null ? s.kg * (s.reps || 0) : v;
     map.set(w.id, row);
   }
   return [...map.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at));
@@ -127,7 +138,7 @@ export function strengthSummary() {
   for (const id of ids) {
     const tl = exerciseTimeline(id);
     if (!tl.length || !EX[id] || EX[id].cat.includes('mobility')) continue;
-    out.push({ id, name: EX[id].name, unit: EX[id].unit, per: EX[id].per, first: tl[0], latest: tl[tl.length - 1], best: Math.max(...tl.map((r) => r.best)), sessions: tl.length });
+    out.push({ id, name: EX[id].name, unit: EX[id].load === 'kg' ? 'kg' : EX[id].unit, per: EX[id].per, first: tl[0], latest: tl[tl.length - 1], best: Math.max(...tl.map((r) => r.best)), sessions: tl.length });
   }
   return out.sort((a, b) => b.sessions - a.sessions);
 }

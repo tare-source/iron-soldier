@@ -3,7 +3,7 @@
 import { S, saveActive, saveWorkout, uid } from './store.js';
 import { buildWorkout, routineSteps } from './program.js';
 import { EX, PER_FACTOR } from './data/exercises.js';
-import { bestSet, recentSessions } from './history.js';
+import { bestSet, recentSessions, valueOf } from './history.js';
 import { todayKey, nowMs } from './dates.js';
 
 export const TRANSITION_SEC = 5;
@@ -11,9 +11,9 @@ export const TRANSITION_SEC = 5;
 function buildLog(plan) {
   if (plan.mode === 'sets') {
     return plan.exercises.map((e) => ({
-      ex: e.ex, name: e.name, unit: e.unit, per: e.per, sets: [], skipped: null, swaps: [],
+      ex: e.ex, name: e.name, unit: e.unit, per: e.per, load: e.load || null, sets: [], skipped: null, swaps: [],
       target: { sets: e.sets, reps: e.reps, targets: e.targets, rest: e.rest, tempo: e.tempo },
-      pain: e.pain, notes: e.notes, suggestEasier: e.suggestEasier,
+      lastSets: e.lastSets || null, pain: e.pain, notes: e.notes, suggestEasier: e.suggestEasier,
     }));
   }
   if (plan.mode === 'circuit') {
@@ -32,7 +32,7 @@ function buildLog(plan) {
 }
 
 export function createSession(key, opts = {}) {
-  const plan = buildWorkout(key, opts);
+  const plan = opts.plan || buildWorkout(key, opts);
   return {
     id: uid(), key, createdAt: nowMs(), plan, stage: 'brief', reduced: false, includePain: {},
     startedAt: null, pausedAt: null, pausedMs: 0,
@@ -170,20 +170,31 @@ export function workElapsed(sess) {
   return Math.max(0, (end - sess.workStart) / 1000);
 }
 
+const weighted = (e) => EX[e.ex]?.load === 'kg';
+
 export function completeSet(sess) {
   const u = current(sess);
   const e = sess.log[u.e];
   const elapsed = Math.round(workElapsed(sess));
-  let value;
+  let value, kg = null;
   if (sess.plan.mode === 'routine') value = u.target;
   else if (e.target.timed === 'down') value = null;
   else if (e.unit === 'sec') value = elapsed;
-  else value = u.target ?? e.target.targets?.[u.s] ?? 0;
-  sess.entry = { value, elapsed };
+  else if (u.target && typeof u.target === 'object') {
+    value = u.target.reps;
+    // Weight: the target, else the weight used on the previous set of this session.
+    const prev = [...e.sets].reverse().find((x) => x && x.kg != null);
+    kg = u.target.kg ?? prev?.kg ?? null;
+  } else value = u.target ?? e.target.targets?.[u.s] ?? 0;
+  if (kg == null && weighted(e) && sess.plan.mode === 'sets') {
+    const prev = [...e.sets].reverse().find((x) => x && x.kg != null);
+    kg = prev?.kg ?? null;
+  }
+  sess.entry = { value, elapsed, kg };
   sess.mode = 'entry';
 }
 
-export function saveSet(sess, value) {
+export function saveSet(sess, value, kg = null) {
   const u = current(sess);
   const e = sess.log[u.e];
   const v = Math.max(0, Math.round(Number(value) || 0));
@@ -191,6 +202,8 @@ export function saveSet(sess, value) {
   if (e.unit === 'sec' && !e.target.timed) rec.sec = v;
   else if (e.target.timed === 'up') rec.sec = v;
   else rec.reps = v;
+  const w = Number(kg);
+  if (weighted(e) && kg !== null && kg !== '' && Number.isFinite(w) && w >= 0) rec.kg = Math.round(w * 2) / 2;
   if (sess.plan.mode === 'routine') { rec.sec = u.target; delete rec.reps; }
   e.sets[u.s] = rec;
   u.done = true;
@@ -301,12 +314,19 @@ export function swapExercise(sess, exId) {
   e.swaps.push({ from: e.ex, to: exId, atSet: e.sets.filter(Boolean).length });
   e.ex = exId; e.name = ex.name; e.unit = ex.unit; e.per = ex.per;
   e.pain = null;
+  e.load = ex.load || null;
   const range = e.target.reps || [8, 12];
   const last = recentSessions(exId, 1)[0];
   for (const x of sess.units) {
     if (x.e !== u.e || x.done) continue;
+    if (sess.plan.mode === 'circuit') continue;
+    if (ex.load === 'kg') {
+      const ls = last ? (last.sets[x.s] || last.sets[last.sets.length - 1]) : null;
+      x.target = { kg: ls?.kg ?? null, reps: range[0] };
+      continue;
+    }
     const prev = last ? (last.values[x.s] ?? last.values[last.values.length - 1]) : null;
-    x.target = sess.plan.mode === 'circuit' ? x.target : prev == null ? range[0] : Math.min(range[1], Math.max(range[0], prev + 1));
+    x.target = prev == null ? range[0] : Math.min(range[1], Math.max(range[0], prev + 1));
   }
   sess.mode = 'ready';
   sess.entry = null;
@@ -336,7 +356,7 @@ export function elapsed(sess) {
 const factor = (per) => PER_FACTOR[per] || 1;
 
 export function summarize(sess) {
-  let sets = 0, reps = 0, hold = 0, exercises = 0;
+  let sets = 0, reps = 0, hold = 0, exercises = 0, volume = 0;
   const prs = [];
   const firsts = [];
   const best = new Map();
@@ -347,21 +367,23 @@ export function summarize(sess) {
       sets++;
       if (st.reps != null) reps += st.reps * factor(EX[st.ex]?.per);
       if (st.sec != null) hold += st.sec * factor(EX[st.ex]?.per);
-      const v = st.reps ?? st.sec ?? 0;
-      best.set(st.ex, Math.max(best.get(st.ex) ?? 0, v));
+      if (st.kg != null) volume += st.kg * (st.reps || 0) * (EX[st.ex]?.perHand ? 2 : 1);
+      const v = valueOf(st);
+      if (v != null) best.set(st.ex, Math.max(best.get(st.ex) ?? 0, v));
     }
   }
   if (sess.plan.mode !== 'routine') {
     for (const [ex, v] of best) {
       if (EX[ex]?.cat.includes('mobility')) continue;
       const prev = bestSet(ex, { excludeId: sess.id });
-      if (prev == null) firsts.push({ ex, name: EX[ex].name, value: v, unit: EX[ex].unit });
-      else if (v > prev) prs.push({ ex, name: EX[ex].name, value: v, prev, unit: EX[ex].unit });
+      const unit = EX[ex].load === 'kg' ? 'kg' : EX[ex].unit;
+      if (prev == null) firsts.push({ ex, name: EX[ex].name, value: v, unit });
+      else if (v > prev) prs.push({ ex, name: EX[ex].name, value: v, prev, unit });
     }
   }
   const pr = progress(sess);
   return {
-    durationSec: Math.round(elapsed(sess)), exercises, sets, reps, hold, prs, firsts,
+    durationSec: Math.round(elapsed(sess)), exercises, sets, reps, hold, volume, prs, firsts,
     completion: pr.total ? pr.done / pr.total : 0, done: pr.done, total: pr.total,
     skipped: sess.log.filter((e) => e.skipped).map((e) => ({ name: e.name, reason: e.skipped })),
   };
@@ -372,11 +394,11 @@ export async function saveSession(sess, { rating = null, notes = '' } = {}) {
   const p = sess.plan;
   const rec = {
     id: sess.id, date: sess.key, doneOn: todayKey(), n: p.n, phase: p.phase, session: p.session, title: p.title,
-    mode: p.mode, test: p.test, startedAt: sess.startedAt, finishedAt: sess.finishedAt || now(),
+    mode: p.mode, test: p.test, quick: !!p.quick, extra: !!p.extra, place: p.place || null, startedAt: sess.startedAt, finishedAt: sess.finishedAt || now(),
     durationSec: sum.durationSec, completion: Math.round(sum.completion * 100) / 100,
     status: sum.completion >= 0.75 ? 'complete' : 'partial',
     entries: sess.log.map((e) => ({ ex: e.ex, name: e.name, unit: e.unit, per: e.per, target: e.target, sets: e.sets.filter(Boolean), skipped: e.skipped, swaps: e.swaps })),
-    totals: { exercises: sum.exercises, sets: sum.sets, reps: sum.reps, hold: sum.hold },
+    totals: { exercises: sum.exercises, sets: sum.sets, reps: sum.reps, hold: sum.hold, volume: Math.round(sum.volume) },
     prs: sum.prs, firsts: sum.firsts, rating, notes, reduced: sess.reduced, deload: p.deload,
   };
   await saveWorkout(rec);

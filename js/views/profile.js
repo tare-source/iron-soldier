@@ -3,6 +3,8 @@ import { S, saveProfile, saveSettings, wipeAll } from '../store.js';
 import { todayKey, fmt, addDays, diffDays, isKey } from '../dates.js';
 import { isPausedNow, pauseCampaign, resumeCampaign, endKey, finalKey, pausedDayCount, campaignLength, dayInfo } from '../campaign.js';
 import { EQUIPMENT } from '../data/exercises.js';
+import { SESSIONS } from '../program.js';
+import { SESSION_BY_WEEKDAY } from '../campaign.js';
 import { estimateMaintenance } from '../nutrition.js';
 import { exportBackup, readBackup, restoreBackup } from '../backup.js';
 import { installState, promptInstall, storageStatus, requestPersist } from '../pwa.js';
@@ -12,6 +14,15 @@ import { header, panel, note, toggle, seg } from './common.js';
 import { rerender } from '../router.js';
 
 let storage = null;
+
+const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+function placeSummary(p) {
+  const byDay = [1, 2, 3, 4, 5, 6].map((wd) => (p.placeByDay || {})[wd] || p.place || 'home');
+  const gym = byDay.filter((x) => x === 'gym').length;
+  if (!gym) return 'home, bodyweight';
+  if (gym === 6) return 'gym';
+  return `gym ${gym} day${gym > 1 ? 's' : ''}, home ${6 - gym} day${6 - gym > 1 ? 's' : ''}`;
+}
 
 const mb = (b) => (b == null ? '–' : b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 
@@ -41,13 +52,18 @@ export default {
         <label class="field"><span>Campaign start (a Monday)</span><input name="startDate" type="date" value="${p.startDate ?? ''}"${started ? ' disabled' : ''}></label>
         ${started ? '<p class="muted small">The start date is locked once the campaign has begun. Use pause instead.</p>' : ''}
         <dl class="ledger small">
-          <div><dt>Duration</dt><dd>${campaignLength()} days</dd></div><div><dt>Training</dt><dd>Monday to Saturday, home, bodyweight</dd></div>
+          <div><dt>Duration</dt><dd>${campaignLength()} days</dd></div><div><dt>Training</dt><dd>Monday to Saturday, ${placeSummary(p)}</dd></div>
           <div><dt>Recovery</dt><dd>Sunday</dd></div><div><dt>Day 180</dt><dd>${fmt.dayYear(endKey())}</dd></div>
           <div><dt>Final assessment</dt><dd>${fmt.dayYear(finalKey())}</dd></div>${est ? `<div><dt>Estimated maintenance</dt><dd>${num(est.tdee)} kcal</dd></div>` : ''}
         </dl>
         <button class="btn primary" type="submit">Save profile</button></form>`)}
 
-      ${panel('Equipment', `<p class="muted">The campaign needs no equipment. If you buy any of these later, matching exercises are added to your back and arm days and appear in the library.</p>
+      ${panel('Home or gym', `<p class="muted">Each training day has a home plan (bodyweight) and a gym plan (barbells, dumbbells, cables, machines). Both focus on lats, triceps, shoulders and biceps and still train the rest of the body. You can also switch on the day itself.</p>
+        <div class="field"><span class="field-label">Usual place</span>${seg('place', [['home', 'Home'], ['gym', 'Gym']], p.place || 'home', 'usualPlace')}</div>
+        <table class="place-week"><tbody>${[1, 2, 3, 4, 5, 6].map((wd) => `<tr><th scope="row">${WEEKDAY[wd]}<small>${esc(SESSIONS[SESSION_BY_WEEKDAY[wd]].name)}</small></th><td>${seg(`pd_${wd}`, [['', 'Usual'], ['home', 'Home'], ['gym', 'Gym']], (p.placeByDay || {})[wd] || '', 'dayPlace')}</td></tr>`).join('')}
+          <tr><th scope="row">Sunday<small>Recovery</small></th><td class="muted small">Always recovery at home</td></tr></tbody></table>`)}
+
+      ${panel('Equipment', `<p class="muted">The home plan needs no equipment. If you buy any of these later, matching exercises are added to your back and arm days and appear in the library.</p>
         <div class="stack">${Object.entries(EQUIPMENT).map(([k, l]) => toggle(`eq_${k}`, p.equipment[k], l, 'equip', `data-k="${k}"`)).join('')}</div>`)}
 
       ${panel('Training settings', `<form data-submit="saveSettings" class="stack">
@@ -105,6 +121,21 @@ export default {
       await saveProfile(p);
       reschedule();
       toast('Profile saved.');
+      rerender();
+    },
+    async usualPlace(el) {
+      const p = structuredClone(S.profile);
+      p.place = el.value === 'gym' ? 'gym' : 'home';
+      await saveProfile(p);
+      toast(p.place === 'gym' ? 'Usual place: gym.' : 'Usual place: home.');
+      rerender();
+    },
+    async dayPlace(el) {
+      const p = structuredClone(S.profile);
+      const wd = Number(el.name.split('_')[1]);
+      p.placeByDay = { ...(p.placeByDay || {}) };
+      if (el.value) p.placeByDay[wd] = el.value; else delete p.placeByDay[wd];
+      await saveProfile(p);
       rerender();
     },
     async equip(el) {

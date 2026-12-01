@@ -1,6 +1,6 @@
 # Operation Iron Soldier
 
-Personal 180-day bodyweight transformation app. Installable web app (PWA), works offline, stores everything on the device. No backend, no accounts, no subscriptions, no tracking.
+Personal 180-day transformation app for home (bodyweight) and gym training. Installable web app (PWA), works offline, stores everything on the device. No backend, no accounts, no subscriptions, no tracking.
 
 ## Run it
 
@@ -31,6 +31,31 @@ Your data stays in that phone's browser storage. Export a backup regularly (Prof
 - Pain reports flag and skip every exercise that loads that area. Low readiness (sleep, energy, soreness) switches on reduced volume.
 - Pausing freezes the day counter and moves the end date back; history is kept.
 
+## Home or gym
+
+Every training day has a home plan and a gym plan. Pick your usual place and a place per weekday in Profile, or switch on the day itself. The gym plan uses barbells, dumbbells, cables and machines with extra work for the lats, triceps, shoulders and biceps. Weighted lifts use double progression: same weight and one more rep each time, and once every set reaches the top of the range the weight goes up by the exercise's step. You log weight and reps per set; the app shows what you did on the same set last time.
+
+## Rank, muscle map, orders and medals
+
+- Strength rating 0 to 1000 per exercise: five standards (beginner, novice, intermediate, advanced, elite) worth 200 points each. Bodyweight exercises use your best set; weighted lifts use your estimated one-rep max (Epley, at most 15 reps counted) divided by your bodyweight on that day. Standards are adjusted when the profile says female.
+- Each muscle takes the best rating of the exercises that train it; the muscle map colours the front and back view by level. The overall rating is the average of ten main muscle groups.
+- Ten ranks from Recruit to General. A promotion needs both the strength rating and the service XP of the rank. XP comes only from logged things: missions, Sunday recovery, assessments, personal records, daily orders, one extra quick mission per day.
+- Daily orders (mission, protein, water, check-in and one rotating order such as the Monday weigh-in) tick themselves off from what you log.
+- 37 medals for service, discipline, combat, strength and campaign milestones, each with the date you earned it.
+- "You against your past self" compares your best sets and body measurements with four weeks ago.
+
+## Quick missions
+
+Choose 10, 20, 30 or 45 minutes, a focus and home or gym; the app builds a workout from exercises you can do there, have unlocked and that do not load an area you reported pain in. It can replace the day's mission or be logged as an extra session. None are offered on Sundays.
+
+## Food barcodes
+
+In Nutrition, Scan barcode reads the barcode from a photo on the device (the browser's own reader where available, otherwise the bundled ZXing library). Only the barcode number is sent to Open Food Facts, a free public food database, to look up the values per 100 g; the product is then saved on the device. Products that are missing can be entered from the label and are kept with their barcode.
+
+## Android app
+
+The same app is packaged as an Android app (Capacitor, separate project). It adds alarms that fire with the app closed, a rest countdown on the lock screen and a home-screen widget with the day, mission, streak and rank.
+
 ## Reminders
 
 Reminders are scheduled on the device and respect training days, Sundays, pauses and tasks already done (a reminder whose task is finished is skipped; each fires at most once).
@@ -52,7 +77,7 @@ Add `?today=2027-02-27` to the address to run the app as if it were that date (a
 python tests/e2e.py
 ```
 
-The test suite is kept on the development computer and is not part of the published repository. It needs Python with Playwright (`pip install playwright`) and uses the Microsoft Edge installed on Windows. Start `node serve.mjs` first. Covers onboarding, every route and control, calendar progression, the full workout flow with rest timers, circuits, assessments, the Sunday protocol, notification scheduling and denial, measurements, charts, photos, nutrition, recovery, the plan editor, equipment upgrades, backup and restore, offline use and the 390 px mobile layout.
+The test suite is kept on the development computer and is not part of the published repository. It needs Python with Playwright (`pip install playwright`) and uses the Microsoft Edge installed on Windows. Start `node serve.mjs` first. Covers onboarding, every route and control, home and gym plans with weights, quick missions, barcode scanning, ranks, orders and medals, calendar progression, the full workout flow with rest timers, circuits, assessments, the Sunday protocol, notification scheduling and denial, measurements, charts, photos, nutrition, recovery, the plan editor, equipment upgrades, backup and restore, offline use and the 390 px mobile layout.
 
 ## Structure
 
@@ -66,6 +91,9 @@ js/workout.js                             workout session engine (timestamps, re
 js/notifications.js                       reminder scheduling and delivery
 js/nutrition.js, recovery.js              targets, food database, readiness and pain guidance
 js/backup.js, charts.js, figure.js        backup/restore and .ics, SVG charts, exercise demonstration rig
-js/data/exercises.js, demos.js            exercise library and demonstration keyframes
+js/ranks.js, orders.js, medals.js         strength ratings, ranks and XP, daily orders, medals and past-self comparison
+js/quick.js, barcode.js, widget.js        quick mission generator, barcode reading and food lookup, Android widget data
+js/data/exercises.js, demos.js, muscles.js  exercise library, demonstration keyframes, muscles and strength standards
+js/vendor/zxing.min.js                    ZXing barcode reader (@zxing/library 0.21.3, see ZXING-LICENSE.txt)
 js/views/*.js                             one file per screen
 ```

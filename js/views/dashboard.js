@@ -1,5 +1,8 @@
 // Command: the daily dashboard.
-import { S } from '../store.js';
+import { S, saveService } from '../store.js';
+import { rankState, insignia, muscleMap, XP } from '../ranks.js';
+import { ordersFor } from '../orders.js';
+import { earnedMedals, ribbon, pastSelf } from '../medals.js';
 import { todayKey, fmt, addDays, diffDays } from '../dates.js';
 import { dayInfo, keyForDay, campaignLength, PHASES, isPausedNow, resumeCampaign, setDayChoice, finalKey, endKey } from '../campaign.js';
 import { SESSIONS, buildWorkout, activePain } from '../program.js';
@@ -41,6 +44,7 @@ function heroState(today) {
   const base = {
     big: pad3(info.n), bigLabel: `of ${L}`, session: info.session,
     line: `${w.title}: ${w.focus}`, phase: info.phase, deload: info.deload, taper: info.taper, estMin: w.estMin,
+    place: w.mode === 'sets' || w.mode === 'circuit' ? (active && active.key === today ? active.plan.place : w.place) : null,
   };
   if (active && active.key === today) return { ...base, status: active.stage === 'brief' ? 'Briefing open' : 'In progress', cta: { label: "CONTINUE TODAY'S MISSION", act: 'start' } };
   if (st === 'complete') {
@@ -50,6 +54,51 @@ function heroState(today) {
   if (info.session === 'recovery') return { ...base, status: 'Recovery day', cta: { label: 'START RECOVERY PROTOCOL', act: 'start' } };
   if (st === 'rest-taken') return { ...base, status: 'Rest day taken', cta: { label: "START TODAY'S MISSION", act: 'start' } };
   return { ...base, status: st === 'partial' ? 'Partly done' : 'Not started', cta: { label: info.session === 'assessment' ? 'START ASSESSMENT' : "START TODAY'S MISSION", act: 'start' } };
+}
+
+function rankCard() {
+  const st = rankState();
+  const r = st.ratings;
+  const promoted = st.rank.n > (S.service?.rankSeen || 1);
+  const medals = earnedMedals();
+  const seen = new Set(S.service?.medalsSeen || []);
+  const fresh = medals.filter((m) => !seen.has(m.id));
+  const flash = [promoted ? `PROMOTED TO ${st.rank.name.toUpperCase()}` : '', fresh.length ? `${fresh.length === 1 ? 'NEW MEDAL' : `${fresh.length} NEW MEDALS`}: ${fresh.slice(0, 3).map((m) => m.name.toUpperCase()).join(', ')}${fresh.length > 3 ? ' …' : ''}` : ''].filter(Boolean);
+  return `<section class="panel rank-card${flash.length ? ' promoted' : ''}" aria-label="Rank">
+    ${flash.map((f) => `<p class="promo-flash">${esc(f)}</p>`).join('')}
+    <div class="rc-main">
+      <a class="rc-ins" href="#/rank">${insignia(st.rank.n, { size: 64 })}</a>
+      <div class="rc-text"><p class="rc-name"><a href="#/rank">${st.rank.name}</a></p>
+        <p class="rc-sub">Strength <strong>${st.strength}</strong> · ${num(st.xp)} XP</p>
+        ${st.next ? `<div class="rc-next"><span>${st.next.name}</span>${bar(Math.min(st.strength / (st.next.str || 1), st.xp / st.next.xp, 1), 1)}</div>
+        <p class="muted small">${st.limitedBy === 'strength' ? `Needs ${st.need.str} more strength points.` : st.limitedBy === 'service' ? `Needs ${num(st.need.xp)} more XP.` : `Needs ${st.need.str} strength and ${num(st.need.xp)} XP.`}</p>` : '<p class="muted small">Highest rank.</p>'}
+      </div>
+      <a class="rc-map" href="#/rank" aria-label="Muscle map">${muscleMap(r.muscles, { small: true })}</a>
+    </div>
+    ${medals.length ? `<a class="rack" href="#/rank?s=medals" aria-label="${medals.length} medals">${medals.slice(-18).map((m) => `<span title="${esc(m.name)}">${ribbon(m, true, { w: 30, h: 10 })}</span>`).join('')}</a>` : ''}
+    ${flash.length ? '<button class="btn primary sm" data-act="ackRank">Acknowledge</button>' : ''}
+  </section>`;
+}
+
+function ordersPanel(today) {
+  const o = ordersFor(today);
+  if (!o.length) return '';
+  const done = o.filter((x) => x.done).length;
+  return panel("Today's orders", `<ul class="orders-list">${o.map((x) => `<li class="${x.done ? 'done' : ''}"><a href="${x.href}"><span class="ord-box" aria-hidden="true">${x.done ? icon('check') : ''}</span><span class="ord-text">${esc(x.text)}${x.progress && !x.done ? `<small>${x.id === 'water' ? `${num(x.progress[0] / 1000, 2)} of ${num(x.progress[1] / 1000, 1)} L` : `${x.progress[0]} of ${x.progress[1]} g`}</small>` : ''}</span><span class="sr-only">${x.done ? 'done' : 'not done yet'}</span></a></li>`).join('')}</ul>
+    <p class="muted small">Each order ticks itself off when you log it. ${XP.order} XP each.</p>`, { meta: `${done} of ${o.length} · +${done * XP.order} XP` });
+}
+
+function pastPanel(today) {
+  const p = pastSelf(today);
+  if (!p || (!p.rows.length && p.body.weight.then === p.body.weight.now)) return '';
+  const fmtV = (r, v) => (r.unit === 'kg' ? `${num(v, 1)} kg` : r.unit === 'sec' ? `${v} s` : `${v}`);
+  const rows = p.rows.slice(0, 5).map((r) => `<tr><th scope="row"><a href="#/ex/${r.id}">${esc(r.name)}</a>${r.unit === 'kg' ? '<small>est. one-rep max</small>' : ''}</th><td>${fmtV(r, r.then)}</td><td><strong>${fmtV(r, r.now)}</strong></td><td class="${r.diff > 0 ? 'pos' : ''}">${signed(r.diff, r.unit === 'kg' ? 1 : 0)}</td></tr>`);
+  const bw = p.body.weight, ws = p.body.waist;
+  if (bw.then != null && bw.now != null && bw.then !== bw.now) rows.push(`<tr><th scope="row">Bodyweight</th><td>${num(bw.then, 1)} kg</td><td><strong>${num(bw.now, 1)} kg</strong></td><td>${signed(Math.round((bw.now - bw.then) * 10) / 10, 1)}</td></tr>`);
+  if (ws.then != null && ws.now != null && ws.then !== ws.now) rows.push(`<tr><th scope="row">Waist</th><td>${num(ws.then, 1)} cm</td><td><strong>${num(ws.now, 1)} cm</strong></td><td>${signed(Math.round((ws.now - ws.then) * 10) / 10, 1)}</td></tr>`);
+  if (!rows.length) return '';
+  return panel('You against your past self', `<div class="table-wrap"><table class="data past"><thead><tr><th></th><th>${p.refKey ? esc(p.label.replace(/^./, (c) => c.toUpperCase())) : 'First time'}</th><th>Now</th><th>Change</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    <p class="muted small">Best sets up to ${p.refKey ? fmt.short(p.refKey) : 'your first session'} compared with your best now.</p>`, { meta: '<a href="#/analytics">Analytics</a>' });
 }
 
 function campaignGrid(today) {
@@ -165,10 +214,11 @@ export default {
           <div class="orders">
             <p class="orders-date">${fmt.full(today)}</p>
             <p class="orders-line">${esc(h.line)}</p>
-            <div class="badges"><span class="badge status ${h.done ? 'ok' : ''}">${h.status}</span>${phaseBadge}${weekBadge}${h.estMin && !h.done ? `<span class="badge">About ${h.estMin} min</span>` : ''}</div>
+            <div class="badges"><span class="badge status ${h.done ? 'ok' : ''}">${h.status}</span>${phaseBadge}${weekBadge}${h.estMin && !h.done ? `<span class="badge">About ${h.estMin} min</span>` : ''}${h.place && !h.done ? `<a class="place-badge ${h.place}" href="#/mission/${todayKey()}" title="Change where you train today">${h.place === 'gym' ? 'Gym plan' : 'Home plan'}</a>` : ''}</div>
           </div>
           ${cta}
           ${testAlt}
+          ${info.status === 'active' && info.session !== 'recovery' && !h.done && !(S.active && S.active.key === today) ? '<a class="btn link quick-link" href="#/quick">Short on time? Quick mission</a>' : ''}
         </div>
       </section>
       ${otherActive}
@@ -181,6 +231,10 @@ export default {
         ${stat('Days remaining', `${remaining}`, info.status === 'active' ? `ends ${fmt.short(endKey())}` : '')}
         ${stat('Current streak', `${st}`, st === 1 ? 'day' : 'days')}
       </div>
+
+      ${S.workouts.length || info.status === 'active' ? rankCard() : ''}
+      ${info.status === 'active' ? ordersPanel(today) : ''}
+      ${pastPanel(today)}
 
       ${panel('Campaign', campaignGrid(today), { meta: `<a href="#/campaign">Overview</a> <a href="#/calendar">Calendar</a>` })}
 
@@ -219,6 +273,7 @@ export default {
   },
   actions: {
     async start() { await startMission(todayKey()); },
+    async ackRank() { await saveService({ ...S.service, rankSeen: rankState().rank.n, medalsSeen: earnedMedals().map((m) => m.id) }); rerender(); },
     preview(el) { go(`mission/${el.dataset.key}`); },
     async resume() { await resumeCampaign(); toast('Campaign resumed.'); rerender(); },
     async swapTest() { await setDayChoice(todayKey(), 'hell'); toast('Today is a Hell Circuit. Run the assessment from Progress, Fitness tests.'); rerender(); },

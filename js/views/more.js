@@ -10,6 +10,8 @@ import { go } from '../router.js';
 const LINKS = [
   ['Training', [
     ['#/workout', 'target', 'Workout', 'Today\'s mission or the one in progress'],
+    ['#/rank', 'shield', 'Rank and muscle map', 'Strength rating per muscle, rank and service record'],
+    ['#/quick', 'timer', 'Quick mission', 'A workout for the time and place you have'],
     ['#/calendar', 'calendar', 'Training calendar', 'Every day of the campaign'],
     ['#/campaign', 'map', 'Campaign overview', 'Phases, key dates and progression rules'],
     ['#/library', 'book', 'Exercise library', 'Demonstrations, technique and variations'],

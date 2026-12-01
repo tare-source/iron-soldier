@@ -118,6 +118,9 @@ function staticProps(demo) {
     if (p.t === 'wall') out.push(`<rect class="prop" x="${p.x}" y="${b.y}" width="5" height="${f1(GROUND - b.y)}"/>`);
     if (p.t === 'bar') out.push(`<line class="pullbar" x1="${p.x1}" y1="${p.y}" x2="${p.x2}" y2="${p.y}"/><line class="prop-line" x1="${p.x1}" y1="${p.y}" x2="${p.x1}" y2="${b.y}"/><line class="prop-line" x1="${p.x2}" y1="${p.y}" x2="${p.x2}" y2="${b.y}"/>`);
     if (p.t === 'mat') out.push(`<rect class="mat" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="3"/>`);
+    if (p.t === 'shape') out.push(`<path class="${p.cls || 'prop'}" d="${p.d}"/>`);
+    if (p.t === 'bench') out.push(`<rect class="prop" x="${p.x + 5}" y="${p.top + 4}" width="3" height="${GROUND - p.top - 4}"/><rect class="prop" x="${p.x + p.w - 8}" y="${p.top + 4}" width="3" height="${GROUND - p.top - 4}"/><rect class="prop bench" x="${p.x}" y="${p.top}" width="${p.w}" height="5" rx="1.5"/>`);
+    if (p.t === 'pulley') out.push(`<line class="prop-line" x1="${p.x}" y1="${b.y}" x2="${p.x}" y2="${GROUND}"/><circle class="pulley" cx="${p.x}" cy="${p.y}" r="2.6"/>`);
   }
   return out.join('');
 }
@@ -127,7 +130,18 @@ function dynamicProps(demo, s) {
   for (const p of demo.props || []) {
     if (p.t === 'band') {
       if (p.between) out.push(`<path class="band" d="${poly([s.arms[0][2], s.arms[1][2]])}"/>`);
-      else for (const i of p.hands || [0]) out.push(`<path class="band" d="${poly([p.from, s.arms[i][2]])}"/>`);
+      else for (const i of p.hands || [0]) out.push(`<path class="${p.cls || 'band'}" d="${poly([p.from, s.arms[i][2]])}"/>`);
+    }
+    if (p.t === 'plate') {
+      for (const i of p.hands || [0]) {
+        const [x, y] = s.arms[i][2];
+        out.push(`<circle class="plate" cx="${f1(x)}" cy="${f1(y)}" r="${p.r}"/><circle class="plate-hub" cx="${f1(x)}" cy="${f1(y)}" r="${Math.max(1.2, p.r * 0.22)}"/>`);
+      }
+    }
+    if (p.t === 'pad') {
+      const pt = p.at === 'hand' ? s.arms[p.i || 0][2] : s.legs[p.i || 0][2];
+      const d = dir(p.ang ?? 90), h = (p.len || 12) / 2;
+      out.push(`<path class="pad" d="${poly([add(pt, d, -h), add(pt, d, h)])}"/>`);
     }
     if (p.t === 'db') {
       for (const i of p.hands || [0]) {
@@ -164,12 +178,18 @@ function fitBox(frames, demo) {
   const take = ([x, y], r = 3) => { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); };
   const samples = [...frames];
   for (let i = 0; i < frames.length - 1; i++) samples.push(lerpPose(frames[i], frames[i + 1], 0.5));
+  const plates = (demo.props || []).filter((p) => p.t === 'plate');
   for (const p of samples) {
     const s = solve(p, demo.view);
     take(s.head, LEN.head + 1);
     [s.S, s.hip, ...s.arms.flat(), ...s.legs.flat()].forEach((q) => take(q));
+    for (const pl of plates) for (const i of pl.hands || [0]) take(s.arms[i][2], pl.r + 1);
   }
   for (const p of demo.props || []) {
+    if (p.t === 'shape') { const n = p.d.match(/-?\d+(\.\d+)?/g).map(Number); for (let i = 0; i + 1 < n.length; i += 2) take([n[i], n[i + 1]], 1); }
+    if (p.t === 'bench') { take([p.x, p.top], 1); take([p.x + p.w, GROUND], 1); }
+    if (p.t === 'pulley') take([p.x, p.y], 4);
+    if (p.t === 'band' && p.from) take(p.from, 2);
     if (p.t === 'box') { take([p.x, p.top], 1); take([p.x + p.w, GROUND], 1); }
     if (p.t === 'wall') { take([p.x, y0], 1); take([p.x + 5, GROUND], 1); }
     if (p.t === 'bar') { take([p.x1, p.y], 2); take([p.x2, p.y], 2); }

@@ -96,10 +96,10 @@ export default {
       ${panel('Monthly workout completion', chart({ type: 'bars', label: 'Training sessions completed per month', height: 150, bars: monthBars }))}
       ${panel('Strength improvements', keyEx.length ? `
         <div class="table-wrap"><table class="data"><thead><tr><th>Exercise</th><th>First</th><th>Best</th><th>Latest</th><th>Change</th></tr></thead><tbody>
-        ${keyEx.map((s) => `<tr><th scope="row"><a href="#/ex/${s.id}">${esc(s.name)}</a><small>${s.sessions} sessions</small></th><td>${s.first.best}</td><td><strong>${s.best}</strong></td><td>${s.latest.best}</td><td>${signed(s.best - s.first.best, 0)}${s.unit === 'sec' ? ' s' : ''}</td></tr>`).join('')}
+        ${keyEx.map((s) => `<tr><th scope="row"><a href="#/ex/${s.id}">${esc(s.name)}</a><small>${s.sessions} sessions${s.unit === 'kg' ? ', est. 1RM kg' : ''}</small></th><td>${s.first.best}</td><td><strong>${s.best}</strong></td><td>${s.latest.best}</td><td>${signed(Math.round((s.best - s.first.best) * 10) / 10, s.unit === 'kg' ? 1 : 0)}${s.unit === 'sec' ? ' s' : s.unit === 'kg' ? ' kg' : ''}</td></tr>`).join('')}
         </tbody></table></div><p class="muted small">Best single set per session, reps (or seconds for holds), per side where an exercise is one-sided.</p>` : empty('Complete a workout to see strength data.'))}
       ${keyEx.length ? panel('Repetition records', `${`<label class="field"><span>Exercise</span><select data-change="ex">${keyEx.map((s) => `<option value="${s.id}"${s.id === exPick ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>`}
-        ${chart({ label: `${EX[exPick]?.name}: best set per session`, height: 180, ...xr, series: [{ points: tl.map((r) => ({ x: diffDays(start, r.date) + 1, y: r.best, title: `${fmt.short(r.date)}: ${r.best}` })) }] })}`) : ''}
+        ${chart({ label: `${EX[exPick]?.name}: ${EX[exPick]?.load === 'kg' ? 'estimated one-rep max (kg)' : 'best set'} per session`, height: 180, ...xr, series: [{ points: tl.map((r) => ({ x: diffDays(start, r.date) + 1, y: r.best, title: `${fmt.short(r.date)}: ${r.best}` })) }] })}`) : ''}
       ${panel('Bodyweight history', metricChart('weight'))}
       ${panel('Waist measurements', metricChart('waist'))}
       ${panel('Nutrition consistency', `${chart({ type: 'bars', label: 'Days per week the protein target was reached', height: 140, bars: nutBars, max: 7 })}

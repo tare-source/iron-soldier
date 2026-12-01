@@ -42,3 +42,17 @@ export async function keepAwakeNative(on) {
   if (!k) return;
   try { if (on) await k.keepAwake(); else await k.allowSleep(); } catch { /* not available */ }
 }
+
+/** Rest countdown on the lock screen and in the notification shade (Android app only). `endAt` is wall-clock ms. */
+export async function restCountdown(endAt, title, body) {
+  const t = plugin('RestTimer');
+  if (!t) return;
+  try { if (endAt) await t.start({ endAt, title, body }); else await t.stop(); } catch { /* notifications off */ }
+}
+
+/** Send the home-screen widget its data (Android app only). */
+export async function updateHomeWidget(data) {
+  const w = plugin('HomeWidget');
+  if (!w) return;
+  try { await w.update({ data: JSON.stringify(data) }); } catch { /* no widget support */ }
+}

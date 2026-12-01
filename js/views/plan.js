@@ -1,7 +1,7 @@
 // Training plan editor: change sets, reps, rest and exercises per phase and day.
 import { S, savePlan } from '../store.js';
 import { PHASES, dayInfo } from '../campaign.js';
-import { TEMPLATES, SESSIONS, TRAINING_SESSIONS, templateFor, isCustomised, fmtRange } from '../program.js';
+import { TEMPLATES, SESSIONS, TRAINING_SESSIONS, templateFor, isCustomised, fmtRange, planKey, GYM_FOCUS } from '../program.js';
 import { EX, EXERCISES, CATEGORIES, LEVELS, isAvailable } from '../data/exercises.js';
 import { todayKey } from '../dates.js';
 import { esc, icon, toast, openSheet, confirmSheet } from '../ui.js';
@@ -10,10 +10,11 @@ import { rerender } from '../router.js';
 
 let phase = null;
 let session = 'chest';
+let place = null;
 
-const pk = () => `${phase}:${session}`;
+const pk = () => planKey(phase, session, place);
 async function update(fn) {
-  const t = templateFor(phase, session);
+  const t = templateFor(phase, session, place);
   fn(t);
   await savePlan({ ...S.plan, [pk()]: t });
   rerender();
@@ -22,9 +23,9 @@ async function update(fn) {
 function picker(onPick, { unit } = {}) {
   let cat = '';
   const eq = S.profile.equipment;
-  const list = () => EXERCISES.filter((e) => isAvailable(e, eq) && !e.cat.includes('mobility') && (!cat || e.cat.includes(cat)) && (!unit || e.unit === unit || true));
+  const list = () => EXERCISES.filter((e) => isAvailable(e, eq, place) && !e.cat.includes('mobility') && (!cat || e.cat.includes(cat)) && (!unit || e.unit === unit || true));
   const html = () => `<div class="chips scroll">${[['', 'All'], ...CATEGORIES.filter(([k]) => k !== 'mobility')].map(([k, l]) => `<button class="chip${cat === k ? ' on' : ''}" data-act="cat" data-c="${k}">${l}</button>`).join('')}</div>
-    <ul class="pick-list">${list().map((e) => `<li><button class="pick" data-act="pick" data-ex="${e.id}"><span>${esc(e.name)}</span><span class="muted small">${LEVELS[e.lvl]}${e.unit === 'sec' ? ', timed' : ''}</span></button></li>`).join('')}</ul>`;
+    <ul class="pick-list">${list().map((e) => `<li><button class="pick" data-act="pick" data-ex="${e.id}"><span>${esc(e.name)}</span><span class="muted small">${e.equip === 'gym' ? 'Gym, ' : ''}${LEVELS[e.lvl]}${e.unit === 'sec' ? ', timed' : ''}</span></button></li>`).join('')}</ul>`;
   openSheet({
     title: 'Choose an exercise', size: 'wide', body: html(),
     actions: {
@@ -38,8 +39,9 @@ export default {
   id: 'plan',
   render() {
     if (phase == null) phase = dayInfo(todayKey()).phase?.n || 1;
-    const t = templateFor(phase, session);
-    const custom = isCustomised(phase, session);
+    if (place == null) place = S.profile.place || 'home';
+    const t = templateFor(phase, session, place);
+    const custom = isCustomised(phase, session, place);
     let body;
     if (Array.isArray(t)) {
       body = `<ol class="plan-list">${t.map((s, i) => {
@@ -47,7 +49,7 @@ export default {
         return `<li><div class="pl-head"><a href="#/ex/${s.ex}"><strong>${esc(ex.name)}</strong></a>${s.alt ? `<small>until unlocked: ${esc(EX[s.alt.ex].name.toLowerCase())}</small>` : ''}</div>
           <div class="pl-fields">
             <label>Sets <input type="number" min="1" max="8" value="${s.sets}" data-change="num" data-i="${i}" data-f="sets"></label>
-            <label>${ex.unit === 'sec' ? 'Seconds' : 'Reps'} <input type="number" min="1" max="300" value="${s.reps[0]}" data-change="num" data-i="${i}" data-f="r0"> to <input type="number" min="1" max="300" value="${s.reps[1]}" data-change="num" data-i="${i}" data-f="r1"></label>
+            <label>${ex.unit === 'sec' ? 'Seconds' : 'Reps'}${ex.load === 'kg' ? ' (weight set by progress)' : ''} <input type="number" min="1" max="300" value="${s.reps[0]}" data-change="num" data-i="${i}" data-f="r0"> to <input type="number" min="1" max="300" value="${s.reps[1]}" data-change="num" data-i="${i}" data-f="r1"></label>
             <label>Rest <input type="number" min="0" max="300" step="5" value="${s.rest}" data-change="num" data-i="${i}" data-f="rest"> s</label>
             <label>Tempo <input type="text" maxlength="7" value="${esc(s.tempo || '')}" placeholder="3-1-1" data-change="tempo" data-i="${i}" size="6"></label>
           </div>
@@ -74,14 +76,17 @@ export default {
       <div class="field"><span>Phase</span>${seg('phase', PHASES.map((p) => [p.n, `${p.n}`]), phase, 'phase')}</div>
       <p class="muted small">Phase ${phase}: ${PHASES[phase - 1].name}, days ${PHASES[phase - 1].from}–${PHASES[phase - 1].to}.</p>
       <div class="field"><span>Day</span>${seg('session', TRAINING_SESSIONS.map((s) => [s, SESSIONS[s].short]), session, 'session')}</div>
-      ${session === 'back' ? note('limit', 'Without pulling equipment the back and biceps are limited. Mark a pull-up bar, band or dumbbells in Profile and pulling exercises are added automatically.') : ''}
-      ${panel(`${SESSIONS[session].name}, phase ${phase}`, body, { meta: custom ? '<button class="btn link sm" data-act="reset">Reset to default</button>' : 'Default plan' })}
+      <div class="field"><span>Plan</span>${seg('place', [['home', 'Home'], ['gym', 'Gym']], place, 'place')}</div>
+      ${place === 'gym' ? `<p class="muted small">Gym ${esc(SESSIONS[session].short.toLowerCase())}: ${esc(GYM_FOCUS[session] || SESSIONS[session].focus)}. Weights rise by themselves once every set reaches the top of the rep range.</p>` : ''}
+      ${session === 'back' && place !== 'gym' ? note('limit', 'Without pulling equipment the back and biceps are limited. Mark a pull-up bar, band or dumbbells in Profile and pulling exercises are added automatically.') : ''}
+      ${panel(`${SESSIONS[session].name}${place === 'gym' ? ' (gym)' : ''}, phase ${phase}`, body, { meta: custom ? '<button class="btn link sm" data-act="reset">Reset to default</button>' : 'Default plan' })}
       <p class="muted small">Harder variations stay locked until you meet their unlock target, and recovery weeks reduce volume automatically.</p>
     </div>`;
   },
   actions: {
     phase(el) { phase = Number(el.value); rerender(); },
     session(el) { session = el.value; rerender(); },
+    place(el) { place = el.value === 'gym' ? 'gym' : 'home'; rerender(); },
     num(el) {
       const v = Math.max(0, Number(el.value) || 0);
       update((t) => {
@@ -118,13 +123,13 @@ export default {
     },
     move(el) { const i = Number(el.dataset.i), d = Number(el.dataset.d); update((t) => { const j = i + d; if (j < 0 || j >= t.length) return; [t[i], t[j]] = [t[j], t[i]]; }); },
     async remove(el) {
-      const t = templateFor(phase, session);
+      const t = templateFor(phase, session, place);
       const list = Array.isArray(t) ? t : t.items;
       if (list.length <= 1) { toast('A day needs at least one exercise.', { kind: 'error' }); return; }
       update((x) => { (Array.isArray(x) ? x : x.items).splice(Number(el.dataset.i), 1); });
     },
     async reset() {
-      if (!(await confirmSheet({ title: 'Reset this day?', text: `Restore the default ${SESSIONS[session].name} for phase ${phase}.`, confirm: 'Reset' }))) return;
+      if (!(await confirmSheet({ title: 'Reset this day?', text: `Restore the default ${place === 'gym' ? 'gym ' : ''}${SESSIONS[session].name} for phase ${phase}.`, confirm: 'Reset' }))) return;
       const p = { ...S.plan };
       delete p[pk()];
       await savePlan(p);

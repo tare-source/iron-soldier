@@ -44,7 +44,7 @@ export const scale = (name, value, labels = ['1', '2', '3', '4', '5']) =>
 export async function startMission(key, opts = {}) {
   if (S.active) {
     const activeRoutine = S.active.plan.session === 'stretch' ? S.active.plan.routine : null;
-    if (S.active.key === key && !opts.session && (opts.routine || null) === activeRoutine) { go('workout'); return; }
+    if (S.active.key === key && !opts.session && !opts.plan && (opts.routine || null) === activeRoutine) { go('workout'); return; }
     const info = dayInfo(S.active.key);
     const ok = await confirmSheet({
       title: 'Mission in progress',

@@ -2,15 +2,18 @@
 import { S, saveActive, savePain, uid } from '../store.js';
 import * as W from '../workout.js';
 import { EX, REGIONS, LEVELS, PER_LABEL, isAvailable, variation } from '../data/exercises.js';
-import { ROUTINES, fmtRange, perLabel, SESSIONS } from '../program.js';
+import { ROUTINES, fmtRange, perLabel, SESSIONS, fmtTarget, fmtSet, TRAINING_SESSIONS } from '../program.js';
 import { demoSVG } from '../figure.js';
 import { esc, icon, num, toast, openSheet, confirmSheet, beep, unlockAudio, keepAwake, formData, numOrNull, bar } from '../ui.js';
-import { duration, todayKey, fmt } from '../dates.js';
+import { duration, todayKey, fmt, nowMs } from '../dates.js';
 import { readiness, checkIn, PAIN_KINDS, painAdvice } from '../recovery.js';
 import { notifyNow, scheduleRestAlert, cancelRestAlert } from '../notifications.js';
 import { header, note, empty, scale, startMission } from './common.js';
 import { go, rerender } from '../router.js';
-import { campaignLength } from '../campaign.js';
+import { campaignLength, setPlaceChoice } from '../campaign.js';
+import { restCountdown } from '../native.js';
+import { valueOf, bestSet } from '../history.js';
+import { pastBest } from '../medals.js';
 
 let tickTimer = null;
 let lastShown = '';
@@ -99,6 +102,9 @@ function briefing(s) {
         <button class="btn ghost sm" type="submit">Save</button></form>`) : '';
   const reduceRow = p.mode === 'sets' || p.mode === 'circuit'
     ? `<label class="switch"><input type="checkbox" data-change="reduced"${s.reduced ? ' checked' : ''}><span class="track"></span><span class="switch-label">Reduced volume today: ${p.mode === 'sets' ? 'one set fewer per exercise' : 'one round fewer'}</span></label>` : '';
+  const placeRow = (p.mode === 'sets' || p.mode === 'circuit') && !p.quick && TRAINING_SESSIONS.includes(p.session)
+    ? `<div class="place-row"><span class="field-label">Where are you training?</span><div class="seg" role="radiogroup" aria-label="Training place">${[['home', 'Home'], ['gym', 'Gym']].map(([k, l]) => `<label class="seg-opt"><input type="radio" name="place" value="${k}" data-change="place"${p.place === k ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      <p class="muted small">${p.place === 'gym' ? 'Gym plan: barbells, dumbbells, cables and machines, weights that go up as you get stronger.' : 'Home plan: bodyweight only' + (Object.values(S.profile.equipment || {}).some(Boolean) ? ', plus the equipment in your profile.' : '.')}</p></div>` : '';
   const painRows = s.log.map((e, i) => (e.pain ? `<div class="note ${e.pain.stop ? 'stop' : 'caution'}">
       <strong>${esc(e.name)}</strong> loads your ${e.pain.regions.map((r) => esc(REGIONS[r].toLowerCase())).join(' and ')} (reported pain ${e.pain.severity}/10). ${e.pain.stop ? (s.includePain[i] ? 'Included at your request: stop at the first sign of pain.' : 'It will be skipped today.') : 'Use an easier variation and stop if it hurts.'}
       ${e.pain.stop ? `<label class="switch small"><input type="checkbox" data-change="includePain" data-i="${i}"${s.includePain[i] ? ' checked' : ''}><span class="track"></span><span class="switch-label">Include anyway</span></label>` : ''}</div>` : '')).join('');
@@ -111,7 +117,7 @@ function briefing(s) {
       return `<li class="${e.pain?.stop && !s.includePain[i] ? 'skipped' : ''}">
         <div class="bl-main"><a href="#/ex/${e.ex}" class="bl-name">${esc(e.name)}</a>
           <span class="bl-rx">${e.target.sets} × ${fmtRange(ex, e.target.reps)}${perLabel(ex)}${e.target.tempo ? `, tempo ${e.target.tempo}` : ''}</span></div>
-        <div class="bl-sub">Targets ${e.target.targets.map((t) => (ex.unit === 'sec' ? `${t} s` : t)).join(', ')}.${pe.last ? ` Last time ${pe.last.join(', ')}.` : ''} Rest ${e.target.rest} s.</div>
+        <div class="bl-sub">Targets ${e.target.targets.map((t) => fmtTarget(ex, t)).join(', ')}.${pe.lastSets ? ` Last time ${pe.lastSets.map(fmtSet).join(', ')}.` : ''} Rest ${e.target.rest} s.</div>
         ${(e.notes || []).map((n) => `<p class="bl-note ${n.kind}">${esc(n.text)}</p>`).join('')}
       </li>`;
     }).join('')}</ol>`;
@@ -129,6 +135,7 @@ function briefing(s) {
   return `${header(p.title, { back: '#/', sub: `${p.n && p.n <= campaignLength() ? `Day ${p.n} of ${campaignLength()}. ` : ''}Phase ${p.phase}: ${p.phaseName}. ${p.focus}. About ${p.estMin} minutes.` })}
     ${s.key !== todayKey() ? note('info', `This is the mission planned for ${fmt.full(s.key)}. It will be logged on that day.`) : ''}
     ${(p.notes || []).map((n) => note(n.kind === 'limit' ? 'limit' : 'info', esc(n.text))).join('')}
+    ${placeRow}
     ${readyBlock}
     ${painRows}
     ${reduceRow}
@@ -171,7 +178,7 @@ function setChips(s, u) {
   return `<ol class="set-chips" aria-label="Sets">${units.map((x, i) => {
     const cur = x === u;
     const cls = x.done ? 'done' : x.skipped ? 'skip' : cur ? 'cur' : '';
-    const val = x.done ? `${x.value}${ex.unit === 'sec' ? 's' : ''}` : x.skipped ? '–' : `${x.target}${ex.unit === 'sec' ? 's' : ''}`;
+    const val = x.done ? fmtSet(e.sets[x.s]) : x.skipped ? '–' : fmtTarget(ex, x.target);
     return `<li class="${cls}"><span class="sc-n">Set ${i + 1}</span><span class="sc-v">${val}</span>${x.done ? icon('check') : ''}</li>`;
   }).join('')}</ol>`;
 }
@@ -203,7 +210,8 @@ function mainStage(s) {
   else where = `Step ${s.pos + 1} of ${s.units.length}`;
 
   let rx = '';
-  if (p.mode === 'sets') rx = `<div class="rx"><div><small>Target</small><strong>${u.target}${ex.unit === 'sec' ? ' s' : ''}</strong><span>${unitWordTxt}${ex.per ? ` ${PER_LABEL[ex.per]}` : ''}</span></div>
+  const lastSet = p.mode === 'sets' ? (e.lastSets?.[u.s] || null) : null;
+  if (p.mode === 'sets') rx = `<div class="rx"><div><small>Target</small><strong>${fmtTarget(ex, u.target)}</strong><span>${ex.load === 'kg' ? `reps${ex.perHand ? ', kg per hand' : ''}` : unitWordTxt}${ex.per ? ` ${PER_LABEL[ex.per]}` : ''}</span></div>${lastSet ? `<div><small>Last time</small><strong>${fmtSet(lastSet)}</strong><span>set ${u.s + 1}</span></div>` : ''}
       <div><small>Range</small><strong>${fmtRange(ex, e.target.reps)}</strong></div><div><small>Rest</small><strong>${e.target.rest} s</strong></div>${e.target.tempo ? `<div><small>Tempo</small><strong>${e.target.tempo}</strong><span>down-pause-up</span></div>` : ''}</div>`;
   else if (p.mode === 'circuit') rx = `<div class="rx"><div><small>Target</small><strong>${u.target}${ex.unit === 'sec' ? ' s' : ''}</strong><span>${unitWordTxt}${ex.per ? ` ${PER_LABEL[ex.per]}` : ''}</span></div><div><small>After this</small><strong>${u.rest ? `${u.rest} s` : '–'}</strong><span>${u.restKind === 'round' ? 'round rest' : 'transition'}</span></div></div>`;
   else if (p.mode === 'tests') rx = `<div class="rx"><div><small>Test</small><strong>${e.target.timed === 'down' ? `${e.target.sec} s` : 'Max'}</strong><span>${e.target.timed === 'up' ? 'hold time' : 'reps'}</span></div></div><p class="muted">${esc(e.target.how)}</p>`;
@@ -219,20 +227,28 @@ function mainStage(s) {
     else if (tm.kind === 'up') control = `<div class="big-timer"><span data-live="up">${Math.floor(W.workElapsed(s))}</span><small>${tm.target ? `seconds, target ${tm.target}` : 'seconds'}</small></div><button class="btn primary xl cmd" data-act="completeSet">COMPLETE SET</button>`;
     else control = `<div class="big-timer watch"><span data-live="watch">${duration(W.workElapsed(s))}</span><small>set time</small></div><button class="btn primary xl cmd" data-act="completeSet">COMPLETE SET</button>`;
   } else if (s.mode === 'entry') {
-    const v = s.entry?.value ?? u.target ?? 0;
+    const v = s.entry?.value ?? (u.target && typeof u.target === 'object' ? u.target.reps : u.target) ?? 0;
     const isSec = (e.unit === 'sec' && e.target.timed !== 'down') || e.target.timed === 'up';
-    const chips = u.target != null ? [-2, -1, 0, 1, 2].map((d) => u.target + d).filter((x) => x >= 0) : [];
+    const tReps = u.target && typeof u.target === 'object' ? u.target.reps : u.target;
+    const chips = tReps != null ? [-2, -1, 0, 1, 2].map((d) => tReps + d).filter((x) => x >= 0) : [];
+    const weighted = ex.load === 'kg' && p.mode === 'sets';
+    const kg = s.entry?.kg ?? '';
+    const kgRow = weighted ? `<label for="entry-kg" class="entry-q">Weight (kg${ex.perHand ? ' per hand' : ''})</label>
+      <div class="stepper"><button type="button" class="step-btn" data-act="step" data-for="entry-kg" data-d="${-(ex.inc || 2.5)}" aria-label="Less weight">${icon('minus')}</button>
+      <input id="entry-kg" name="kg" type="number" inputmode="decimal" min="0" max="500" step="0.5" value="${kg}" placeholder="kg" required>
+      <button type="button" class="step-btn" data-act="step" data-for="entry-kg" data-d="${ex.inc || 2.5}" aria-label="More weight">${icon('plus')}</button></div>` : '';
     control = `<form class="entry" data-submit="saveSet">
+      ${kgRow}
       <label for="entry-val" class="entry-q">${isSec ? 'Seconds held' : `Reps completed${ex.per ? ` (${PER_LABEL[ex.per]})` : ''}`}</label>
-      <div class="stepper"><button type="button" class="step-btn" data-act="step" data-d="${isSec ? -5 : -1}" aria-label="Decrease">${icon('minus')}</button>
+      <div class="stepper"><button type="button" class="step-btn" data-act="step" data-for="entry-val" data-d="${isSec ? -5 : -1}" aria-label="Decrease">${icon('minus')}</button>
       <input id="entry-val" name="value" type="number" inputmode="numeric" min="0" max="999" value="${v ?? ''}" required>
-      <button type="button" class="step-btn" data-act="step" data-d="${isSec ? 5 : 1}" aria-label="Increase">${icon('plus')}</button></div>
+      <button type="button" class="step-btn" data-act="step" data-for="entry-val" data-d="${isSec ? 5 : 1}" aria-label="Increase">${icon('plus')}</button></div>
       ${!isSec && chips.length ? `<div class="chips">${chips.map((c) => `<button type="button" class="chip${c === Number(v) ? ' on' : ''}" data-act="setVal" data-v="${c}">${c}</button>`).join('')}</div>` : ''}
       <button class="btn primary xl cmd" type="submit">SAVE SET</button></form>`;
   } else if (s.mode === 'rest') {
     const nextU = s.units[s.restNext ?? s.pos];
     const nextE = nextU ? s.log[nextU.e] : null;
-    const nextTxt = !nextU ? '' : nextU.e === u.e && p.mode === 'sets' && !nextU.done ? `Next: set ${nextU.s + 1}, ${nextU.target}${EX[nextE.ex].unit === 'sec' ? ' s' : ''}` : `Next: ${esc(nextE.name)}`;
+    const nextTxt = !nextU ? '' : nextU.e === u.e && p.mode === 'sets' && !nextU.done ? `Next: set ${nextU.s + 1}, ${fmtTarget(EX[nextE.ex], nextU.target)}` : `Next: ${esc(nextE.name)}`;
     control = `<div class="big-timer rest"><span data-live="rest">${duration(W.restRemaining(s))}</span><small>${s.restKind === 'round' ? 'Round rest' : s.restKind === 'test' ? 'Rest before the next test' : 'Rest'}. ${nextTxt}</small></div>
       <div class="btn-row center"><button class="btn ghost" data-act="restAdj" data-d="-15">−15 s</button><button class="btn ghost" data-act="restAdj" data-d="15">+15 s</button><button class="btn ghost cmd" data-act="skipRest">SKIP REST</button></div>`;
   }
@@ -244,6 +260,7 @@ function mainStage(s) {
     below = note('caution', `Your last set was below the ${fmtRange(ex, e.target.reps)} range. ${easier?.id ? `Switch to ${esc(easier.name.toLowerCase())} for the remaining sets.` : esc(easier?.text || 'Use an easier variation.')}`,
       easier?.id ? ` <button class="btn link" data-act="swapTo" data-ex="${easier.id}">Switch now</button>` : '');
   }
+  const flash = s.flash && s.flash.pos === s.pos && s.mode === 'rest' ? `<p class="beat ${s.flash.kind}">${esc(s.flash.text)}</p>` : '';
   const pain = e.pain ? note(e.pain.stop ? 'stop' : 'caution', `Reported pain in this area (${e.pain.regions.map((r) => esc(REGIONS[r].toLowerCase())).join(', ')}). Stop immediately if it hurts.`) : '';
   const notes = (e.notes || []).filter((n) => n.kind !== 'info' || p.mode === 'sets').map((n) => `<p class="bl-note ${n.kind}">${esc(n.text)}</p>`).join('');
 
@@ -255,6 +272,7 @@ function mainStage(s) {
     ${rx}
     ${setChips(s, u)}
     ${pain}${below}${notes}
+    ${flash}
     <div class="control">${control}</div>
     ${p.mode !== 'routine' ? `<div class="sec-actions">
       <button class="btn ghost sm" data-act="nextEx">${icon('skip')} NEXT EXERCISE</button>
@@ -272,7 +290,7 @@ function summaryStage(s) {
   const unit = (u) => (u === 'sec' ? ' s' : '');
   const rows = s.log.map((e) => {
     const done = e.sets.filter(Boolean);
-    const vals = done.map((x) => `${x.reps ?? x.sec}${x.sec != null && x.reps == null ? 's' : ''}`).join(', ');
+    const vals = done.map(fmtSet).join(', ');
     const skip = e.skipped ? `<span class="muted">${done.length ? ' Remaining sets skipped' : 'Skipped'} (${esc(e.skipped)})</span>` : '';
     return `<tr><th scope="row">${esc(e.name)}${e.swaps?.length ? `<small>switched from ${esc(EX[e.swaps[0].from].name)}</small>` : ''}</th><td>${vals}${skip}${!vals && !skip ? '<span class="muted">Not done</span>' : ''}</td></tr>`;
   }).join('');
@@ -282,11 +300,13 @@ function summaryStage(s) {
       <div class="stat"><span class="stat-label">Exercises completed</span><span class="stat-value">${sum.exercises}</span><span class="stat-sub">of ${s.log.length}</span></div>
       <div class="stat"><span class="stat-label">Total sets</span><span class="stat-value">${sum.sets}</span><span class="stat-sub">${Math.round(sum.completion * 100)}% of plan</span></div>
       <div class="stat"><span class="stat-label">Total reps</span><span class="stat-value">${num(sum.reps)}</span><span class="stat-sub">${sum.hold ? `${duration(sum.hold)} in holds` : 'both sides counted'}</span></div>
+      ${sum.volume ? `<div class="stat"><span class="stat-label">Volume lifted</span><span class="stat-value">${num(Math.round(sum.volume))} kg</span><span class="stat-sub">weight × reps</span></div>` : ''}
     </div>
     <section class="panel"><div class="panel-head"><h2>Personal records</h2></div>
-      ${sum.prs.length ? `<ul class="pr-list">${sum.prs.map((x) => `<li><strong>${esc(x.name)}</strong><span>${x.value}${unit(x.unit)}</span><small>previous best ${x.prev}${unit(x.unit)}</small></li>`).join('')}</ul>` : '<p class="muted">No new records this session.</p>'}
-      ${sum.firsts.length ? `<p class="muted small">First logged today (your starting reference): ${sum.firsts.map((x) => `${esc(x.name)} ${x.value}${unit(x.unit)}`).join(', ')}.</p>` : ''}
+      ${sum.prs.length ? `<ul class="pr-list">${sum.prs.map((x) => `<li><strong>${esc(x.name)}</strong><span>${x.value}${x.unit === 'kg' ? ' kg' : unit(x.unit)}</span><small>${x.unit === 'kg' ? 'estimated one-rep max, ' : ''}previous best ${x.prev}${x.unit === 'kg' ? ' kg' : unit(x.unit)}</small></li>`).join('')}</ul>` : '<p class="muted">No new records this session.</p>'}
+      ${sum.firsts.length ? `<p class="muted small">First logged today (your starting reference): ${sum.firsts.map((x) => `${esc(x.name)} ${x.value}${x.unit === 'kg' ? ' kg est. 1RM' : unit(x.unit)}`).join(', ')}.</p>` : ''}
     </section>
+    ${pastBlock(s)}
     <section class="panel"><div class="panel-head"><h2>Results</h2></div><table class="results">${rows}</table></section>
     <form class="panel" data-submit="saveReport">
       <div class="field"><span>Workout rating</span>${scale('rating', s.rating, ['1 Poor', '2 Weak', '3 Solid', '4 Strong', '5 Excellent'])}</div>
@@ -294,6 +314,24 @@ function summaryStage(s) {
       <button class="btn primary xl cmd" type="submit">SAVE MISSION REPORT</button>
       <button class="btn link" type="button" data-act="discard">Discard this workout</button>
     </form>`;
+}
+
+function pastBlock(s) {
+  const rows = [];
+  for (const e of s.log) {
+    const done = e.sets.filter(Boolean);
+    const vals = done.map(valueOf).filter((v) => v != null);
+    if (!vals.length || EX[e.ex]?.cat.includes('mobility')) continue;
+    const now = Math.max(...vals);
+    const then = pastBest(e.ex, s.key);
+    if (!then) continue;
+    const kg = EX[e.ex].load === 'kg';
+    const u = kg ? ' kg' : EX[e.ex].unit === 'sec' ? ' s' : '';
+    const d = Math.round((now - then.value) * 10) / 10;
+    rows.push(`<tr><th scope="row">${esc(e.name)}${kg ? '<small>est. one-rep max</small>' : ''}</th><td>${then.value}${u}<small>${then.label}</small></td><td><strong>${now}${u}</strong><small>today</small></td><td class="${d > 0 ? 'pos' : ''}">${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}${u}</td></tr>`);
+  }
+  if (!rows.length) return '';
+  return `<section class="panel"><div class="panel-head"><h2>Against your past self</h2></div><div class="table-wrap"><table class="data past"><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 
 // ---------- sheets ----------
@@ -345,7 +383,7 @@ function swapSheet() {
   const ex = EX[e.ex];
   const eq = S.profile.equipment;
   const easier = variation(ex.easier);
-  const options = Object.values(EX).filter((x) => x.id !== ex.id && isAvailable(x, eq) && x.unit === ex.unit && x.lvl <= ex.lvl && x.cat.some((c) => ex.cat.includes(c)) && !x.cat.includes('mobility'))
+  const options = Object.values(EX).filter((x) => x.id !== ex.id && isAvailable(x, eq, s.plan.place) && x.unit === ex.unit && x.lvl <= ex.lvl && x.cat.some((c) => ex.cat.includes(c)) && !x.cat.includes('mobility'))
     .sort((a, b) => (a.id === easier?.id ? -1 : b.id === easier?.id ? 1 : b.lvl - a.lvl)).slice(0, 8);
   openSheet({
     title: 'Switch exercise',
@@ -374,8 +412,20 @@ function skipSheet() {
 }
 
 // ---------- timers ----------
+// Android app: keep a lock-screen countdown in step with the rest timer.
+let restShown = null;
+function syncRestNotice(s) {
+  const want = s && s.stage === 'main' && s.mode === 'rest' && s.restEnd && !s.pausedAt ? s.restEnd : null;
+  if (want === restShown) return;
+  restShown = want;
+  if (!want) { restCountdown(null); return; }
+  const nu = s.units[s.restNext ?? s.pos];
+  restCountdown(want - (nowMs() - Date.now()), s.restKind === 'round' ? 'Round rest' : 'Rest', nu ? `Next: ${s.log[nu.e].name}` : 'Back to work');
+}
+
 function tick() {
   const s = sess();
+  syncRestNotice(s);
   const root = document.getElementById('view');
   if (!s || !root) return;
   const set = (k, v) => { const el = root.querySelector(`[data-live="${k}"]`); if (el && el.textContent !== v) el.textContent = v; };
@@ -416,6 +466,33 @@ function tick() {
   }
 }
 
+/** Compares a just-saved set with the same set last time and with your best ever. */
+function beatInfo(s, u, e) {
+  const last = e.lastSets?.[u.s] || null;
+  const prevBest = bestSet(e.ex, { excludeId: s.id });
+  const sessionBest = Math.max(0, ...e.sets.filter(Boolean).map((x) => valueOf(x) ?? 0));
+  return (rec, pos) => {
+    if (!rec) return null;
+    const v = valueOf(rec);
+    const ex = EX[e.ex];
+    if (v != null && prevBest != null && v > prevBest && v > sessionBest) {
+      return { pos, kind: 'pr', text: ex.load === 'kg' ? `New record: estimated one-rep max ${v} kg (was ${prevBest} kg).` : `New record: ${fmtSet(rec)} (was ${prevBest}${ex.unit === 'sec' ? ' s' : ''}).` };
+    }
+    if (!last) return null;
+    if (ex.load === 'kg' && rec.kg != null && last.kg != null) {
+      if (rec.kg > last.kg) return { pos, kind: 'up', text: `+${Math.round((rec.kg - last.kg) * 10) / 10} kg on this set compared with last time.` };
+      if (rec.kg === last.kg && rec.reps > last.reps) return { pos, kind: 'up', text: `+${rec.reps - last.reps} rep${rec.reps - last.reps > 1 ? 's' : ''} at the same weight as last time.` };
+      if (rec.kg === last.kg && rec.reps === last.reps) return { pos, kind: 'same', text: 'Matched last time.' };
+      return null;
+    }
+    const a = rec.reps ?? rec.sec, b = last.reps ?? last.sec;
+    if (a == null || b == null) return null;
+    if (a > b) return { pos, kind: 'up', text: `+${a - b}${ex.unit === 'sec' ? ' s' : a - b > 1 ? ' reps' : ' rep'} compared with this set last time.` };
+    if (a === b) return { pos, kind: 'same', text: 'Matched last time.' };
+    return null;
+  };
+}
+
 export default {
   id: 'mission',
   render() {
@@ -440,7 +517,8 @@ export default {
     const live = s && ['warmup', 'main', 'cooldown'].includes(s.stage);
     if (live && S.settings.keepAwake !== false) keepAwake(true); else keepAwake(false);
     root.addEventListener('pointerdown', unlockAudio, { once: true });
-    if (s?.mode === 'entry') setTimeout(() => root.querySelector('#entry-val')?.select(), 30);
+    // Focus the first empty field: the weight on a new lift, otherwise the reps.
+    if (s?.mode === 'entry') setTimeout(() => { const kg = root.querySelector('#entry-kg'); (kg && !kg.value ? kg : root.querySelector('#entry-val'))?.select(); }, 30);
     const sig = `${s?.stage}:${s?.pos}:${s?.warm?.pos}:${s?.cool?.pos}`;
     if (sig !== lastShown) { lastShown = sig; window.scrollTo(0, 0); }
     // Android app: an alarm for the end of the rest if you switch away from the app mid-rest.
@@ -466,6 +544,16 @@ export default {
     reduced: (el) => commit((x) => { x.reduced = el.checked; }),
     includePain: (el) => commit((x) => { x.includePain[el.dataset.i] = el.checked; }),
     warmToggle: (el) => commit((x) => { x.skipWarm = !el.checked; }),
+    async place(el) {
+      const s = sess();
+      if (!s || s.stage !== 'brief') return;
+      await setPlaceChoice(s.key, el.value);
+      const fresh = W.createSession(s.key, { session: s.plan.session, place: el.value });
+      fresh.id = s.id;
+      await saveActive(fresh);
+      rerender();
+      toast(el.value === 'gym' ? 'Gym plan loaded for this day.' : 'Home plan loaded for this day.');
+    },
     begin: () => { unlockAudio(); return commit((x) => W.begin(x, { warmup: !x.skipWarm })); },
     async discard() {
       if (!(await confirmSheet({ title: 'Discard this mission?', text: 'Nothing from this session will be saved.', confirm: 'Discard', danger: true }))) return;
@@ -482,9 +570,12 @@ export default {
       W.completeSet(x);
     }),
     step(el) {
-      const inp = document.getElementById('entry-val');
-      inp.value = Math.max(0, (Number(inp.value) || 0) + Number(el.dataset.d));
+      const inp = document.getElementById(el.dataset.for || 'entry-val');
+      const d = Number(el.dataset.d);
+      const v = Math.max(0, Math.round(((Number(inp.value) || 0) + d) * 2) / 2);
+      inp.value = v;
       inp.dispatchEvent(new Event('input'));
+      if (inp.id === 'entry-val') inp.closest('form')?.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.v) === v));
     },
     setVal(el) {
       document.getElementById('entry-val').value = el.dataset.v;
@@ -493,9 +584,12 @@ export default {
     saveSet: (form) => commit((x) => {
       const u = W.current(x);
       const e = x.log[u.e];
-      const v = Number(formData(form).value);
-      W.saveSet(x, v);
+      const d = formData(form);
+      const v = Number(d.value);
+      const before = x.plan.mode === 'sets' ? beatInfo(x, u, e) : null;
+      W.saveSet(x, v, d.kg ?? null);
       x.belowHint = x.plan.mode === 'sets' && e.target.reps && v < e.target.reps[0] ? u.e : null;
+      x.flash = before ? before(e.sets[u.s], x.pos) : null;
     }),
     skipRest: () => commit((x) => W.endRest(x)),
     restAdj: (el) => commit((x) => W.adjustRest(x, Number(el.dataset.d))),
@@ -520,7 +614,7 @@ export default {
       const d = formData(form);
       const s = sess();
       const rec = await W.saveSession(s, { rating: numOrNull(d.rating), notes: d.notes });
-      toast(rec.status === 'complete' ? 'Mission report saved. Mission accomplished.' : 'Mission report saved as partly done.');
+      toast(rec.extra ? 'Extra session saved.' : rec.status === 'complete' ? 'Mission report saved. Mission accomplished.' : 'Mission report saved as partly done.');
       go('');
     },
   },

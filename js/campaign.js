@@ -145,6 +145,22 @@ export async function toggleExtraDeload(week) {
   await saveCampaign(c);
 }
 
+/** Where you train on a day: the day's own choice, else your weekday default, else your usual place. */
+export function placeFor(key) {
+  const c = S.campaign.placeChoice || {};
+  if (c[key]) return c[key];
+  const wd = weekday(key);
+  return (S.profile.placeByDay || {})[wd] || S.profile.place || 'home';
+}
+
+export async function setPlaceChoice(key, place) {
+  const c = structuredClone(S.campaign);
+  c.placeChoice = { ...(c.placeChoice || {}) };
+  const def = (S.profile.placeByDay || {})[weekday(key)] || S.profile.place || 'home';
+  if (!place || place === def) delete c.placeChoice[key]; else c.placeChoice[key] = place;
+  await saveCampaign(c);
+}
+
 export async function setRestDay(key, reason) {
   const c = structuredClone(S.campaign);
   if (reason) c.restDays[key] = reason; else delete c.restDays[key];

@@ -7,7 +7,8 @@ import { icon, esc, toast } from './ui.js';
 import { resetCharts, drawCharts } from './charts.js';
 import { startDemos } from './figure.js';
 import { setRenderer, parseHash } from './router.js';
-import { isNative, initBackButton } from './native.js';
+import { isNative, initBackButton, updateHomeWidget } from './native.js';
+import { widgetData } from './widget.js';
 
 import dashboard from './views/dashboard.js';
 import player from './views/player.js';
@@ -24,6 +25,8 @@ import profile from './views/profile.js';
 import plan from './views/plan.js';
 import report from './views/report.js';
 import tests from './views/tests.js';
+import rank from './views/rank.js';
+import quick from './views/quick.js';
 import { moreView, setupView } from './views/more.js';
 
 const ROUTES = [
@@ -43,21 +46,23 @@ const ROUTES = [
   [/^plan$/, plan, 'Training plan'],
   [/^report$/, report, 'Report'],
   [/^tests$/, tests, 'Fitness tests'],
+  [/^rank$/, rank, 'Rank'],
+  [/^quick$/, quick, 'Quick mission'],
   [/^more$/, moreView, 'More'],
   [/^setup$/, setupView, 'Setup'],
 ];
 
 const TABS = [
   { id: 'command', label: 'Command', href: '#/', icon: 'home', match: ['', 'calendar', 'campaign', 'mission'] },
-  { id: 'mission', label: 'Mission', href: '#/workout', icon: 'target', match: ['workout'] },
+  { id: 'mission', label: 'Mission', href: '#/workout', icon: 'target', match: ['workout', 'quick'] },
   { id: 'nutrition', label: 'Nutrition', href: '#/nutrition', icon: 'bowl', match: ['nutrition'] },
-  { id: 'progress', label: 'Progress', href: '#/progress', icon: 'chart', match: ['progress', 'analytics', 'report', 'tests'] },
+  { id: 'progress', label: 'Progress', href: '#/progress', icon: 'chart', match: ['progress', 'analytics', 'report', 'tests', 'rank'] },
   { id: 'more', label: 'More', href: '#/more', icon: 'more', match: ['more', 'library', 'ex', 'recovery', 'alerts', 'profile', 'plan', 'setup'] },
 ];
 
 const RAIL = [
   ['#/', 'home', 'Command', ['']], ['#/workout', 'target', 'Workout', ['workout']], ['#/calendar', 'calendar', 'Calendar', ['calendar', 'mission']],
-  ['#/campaign', 'map', 'Campaign', ['campaign']], ['#/library', 'book', 'Exercises', ['library', 'ex']], ['#/progress', 'chart', 'Transformation', ['progress', 'tests', 'report']],
+  ['#/campaign', 'map', 'Campaign', ['campaign']], ['#/library', 'book', 'Exercises', ['library', 'ex']], ['#/progress', 'chart', 'Transformation', ['progress', 'tests', 'report']], ['#/rank', 'shield', 'Rank', ['rank']],
   ['#/analytics', 'chart', 'Analytics', ['analytics']], ['#/nutrition', 'bowl', 'Nutrition', ['nutrition']], ['#/recovery', 'moon', 'Recovery', ['recovery']],
   ['#/alerts', 'bell', 'Reminders', ['alerts']], ['#/profile', 'user', 'Profile', ['profile', 'plan']],
 ];
@@ -173,6 +178,14 @@ async function boot() {
   window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => drawCharts(document.getElementById('view')), 150); });
   let resched = null;
   onChange(() => { clearTimeout(resched); resched = setTimeout(reschedule, 300); });
+  // Android home-screen widget: refresh after data changes and when the app comes back to the front.
+  if (isNative()) {
+    let wt = null;
+    const pushWidget = () => { clearTimeout(wt); wt = setTimeout(() => { try { updateHomeWidget(widgetData()); } catch (e) { console.warn(e); } }, 600); };
+    onChange(pushWidget);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) pushWidget(); });
+    pushWidget();
+  }
   onInstallChange(() => { if (ctx?.path === 'profile' || ctx?.path === '') render({ keepScroll: true }); });
   // Re-render the dashboard after midnight so the day rolls over without a reload.
   let lastDay = todayKey();
