@@ -1,5 +1,5 @@
 // Service worker: offline cache, background reminder check and notification clicks.
-const VERSION = 'iron-soldier-v3';
+const VERSION = 'iron-soldier-v4';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/badge-96.png',
@@ -7,6 +7,9 @@ const ASSETS = [
   './js/history.js', './js/workout.js', './js/notifications.js', './js/nutrition.js', './js/recovery.js', './js/backup.js', './js/charts.js',
   './js/figure.js', './js/ui.js', './js/native.js', './js/data/exercises.js', './js/data/demos.js', './js/data/muscles.js',
   './js/ranks.js', './js/orders.js', './js/medals.js', './js/quick.js', './js/barcode.js', './js/widget.js', './js/vendor/zxing.min.js',
+  './js/anatomy.js', './js/mascot.js', './js/coach.js', './js/gym.js', './js/foodphoto.js', './js/views/celebrate.js',
+  './fonts/saira-latin.woff2', './fonts/saira-latin-ext.woff2', './fonts/saira-stencil-latin.woff2', './fonts/saira-stencil-latin-ext.woff2',
+  './icons/soldier-ready.png', './icons/soldier-salute.png', './icons/soldier-cheer.png', './icons/soldier-think.png', './icons/soldier-eat.png', './icons/soldier-sleep.png', './icons/soldier-worried.png',
   './js/views/common.js', './js/views/dashboard.js', './js/views/player.js', './js/views/calendar.js', './js/views/campaign.js',
   './js/views/mission.js', './js/views/library.js', './js/views/progress.js', './js/views/analytics.js', './js/views/nutrition.js',
   './js/views/recovery.js', './js/views/alerts.js', './js/views/profile.js', './js/views/plan.js', './js/views/report.js',
@@ -72,7 +75,8 @@ async function deliverDue() {
       const seen = await req(db.transaction('notiflog').objectStore('notiflog').get(item.key));
       if (seen) continue;
       await self.registration.showNotification(item.msg.title, {
-        body: item.msg.body, tag: item.tag, icon: './icons/icon-192.png', badge: './icons/badge-96.png', data: { url: item.msg.url || './#/' },
+        body: item.msg.body, tag: item.tag, icon: `./icons/soldier-${item.msg.mood || 'ready'}.png`, badge: './icons/badge-96.png', data: { url: item.msg.url || './#/' },
+        actions: (ACTIONS[item.msg.actions] || []).map((a) => ({ action: a.id, title: a.title })),
       });
       await req(db.transaction('notiflog', 'readwrite').objectStore('notiflog').put({ key: item.key, status: 'shown-bg', loggedAt: now }));
     }
@@ -81,9 +85,17 @@ async function deliverDue() {
 
 self.addEventListener('periodicsync', (e) => { if (e.tag === 'iron-reminders') e.waitUntil(deliverDue()); });
 
+// Reminder buttons: the same set the page uses (js/notifications.js ACTIONS), and where each one leads.
+const ACTIONS = {
+  MISSION: [{ id: 'start', title: 'Start mission' }],
+  WATER: [{ id: 'w250', title: '+250 ml' }, { id: 'w500', title: '+500 ml' }],
+  FOOD: [{ id: 'photo', title: 'Photo of a meal' }, { id: 'log', title: 'Log food' }],
+};
+const ACTION_URL = { start: './#/workout?start=today', w250: './#/nutrition?water=250', w500: './#/nutrition?water=500', photo: './#/nutrition?snap=1', log: './#/nutrition' };
+
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL(e.notification.data?.url || './#/', self.registration.scope).href;
+  const url = new URL(ACTION_URL[e.action] || e.notification.data?.url || './#/', self.registration.scope).href;
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) {

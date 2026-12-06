@@ -49,6 +49,12 @@ export function diffDays(a, b) {
 
 export const weekday = (k) => fromKey(k).getDay(); // 0 = Sunday
 
+/** The coming Monday (today if it is a Monday). */
+export function nextMonday(k) {
+  const w = weekday(k);
+  return w === 1 ? k : addDays(k, (8 - w) % 7);
+}
+
 export function mondayOf(k) {
   const w = weekday(k);
   return addDays(k, w === 0 ? -6 : 1 - w);

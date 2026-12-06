@@ -9,7 +9,8 @@ import { todayKey, addDays, atTime, nowMs, weekday, fmt } from './dates.js';
 import { dayInfo, campaignLength, startKey, isPausedNow } from './campaign.js';
 import { SESSIONS, buildWorkout } from './program.js';
 import { dayStatus } from './history.js';
-import { dayTotals, targets, getDay } from './nutrition.js';
+import { dayTotals, targets, getDay, MEALS, mealTotals, addWater } from './nutrition.js';
+import { streak } from './history.js';
 import { toast } from './ui.js';
 import { isNative, plugin } from './native.js';
 
@@ -49,7 +50,9 @@ export const REMINDERS = [
   { id: 'weekly', name: 'Weekly check-in', desc: 'Sundays: weigh-in, waist and photos.' },
 ];
 
-const LINES = ['Your mission awaits.', 'Discipline doesn\'t negotiate.', 'Earn today.', 'No shortcuts. Only work.', 'One day closer.', 'Stay on mission.', 'Strength is built daily.'];
+const LINES = ['Earn today.', 'One day closer.', 'Show up, log it, done.', 'Strength is built one set at a time.', 'Discipline beats motivation.', 'Your future self is watching.', 'Small sets, big months.'];
+const hm = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(Math.round(min % 60)).padStart(2, '0')}`;
+const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const CATCH_UP_MS = 15 * 60 * 1000;
 const HORIZON_MS = 48 * 3600 * 1000;
 
@@ -133,65 +136,108 @@ function toKeyMs(ms) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Message for an occurrence, or null when its condition says it is not needed. */
+/**
+ * Message for an occurrence, or null when its condition says it is not needed. Each message also says
+ * which Soldier picture to show (mood) and which buttons to offer (actions). Messages for today use
+ * today's logged numbers; messages for later days stay general.
+ */
 export function compose(occ) {
   const info = dayInfo(occ.date);
   const L = campaignLength();
   const sessName = info.session ? SESSIONS[info.session]?.name : null;
   const url = './#/';
+  const isToday = occ.date === todayKey();
   if (info.status === 'before') {
     const d = info.daysToStart;
-    if (occ.id === 'morning') return { title: 'OPERATION IRON SOLDIER', body: d === 1 ? 'Mission begins tomorrow. Take your starting measurements and photos today.' : `Mission begins in ${d} days. Prepare your profile, measurements and photos.`, url };
-    if (occ.id === 'bedtime') return { title: 'Your recovery matters.', body: d === 1 ? 'Sleep well. Tomorrow is day 1: IRON CHEST.' : 'Sleep and prepare for the campaign.', url };
+    if (occ.id === 'morning') return { title: d === 1 ? 'Day 1 is tomorrow' : `Day 1 in ${d} days`, body: d === 1 ? 'Take your starting photos and measurements today, and pack your gear.' : 'Fill in your profile, measurements and starting photos.', url, mood: 'salute' };
+    if (occ.id === 'bedtime') return { title: 'Lights out soon', body: d === 1 ? 'Sleep well. Tomorrow is day 1: IRON CHEST.' : 'Sleep and get ready for the campaign.', url, mood: 'sleep' };
     return null;
   }
   const n = info.n;
   const done = dayStatus(occ.date) === 'complete';
   switch (occ.id) {
     case 'morning': {
-      if (info.session === 'recovery') return { title: `Day ${n} of ${L}. Recovery day.`, body: 'No hard training today. Mobility, stretching and your Volk dance.', url };
-      if (info.final) return { title: 'OPERATION IRON SOLDIER', body: 'Final assessment day. Finish what you started.', url };
-      return { title: 'OPERATION IRON SOLDIER', body: `Day ${n} of ${L}. ${LINES[n % LINES.length]} Today's mission: ${sessName}.`, url };
+      if (info.session === 'recovery') return { title: `Day ${n} of ${L}: Recovery day`, body: 'Stretch, dance the Volk and rest. No hard training today.', url, mood: 'ready' };
+      if (info.final) return { title: 'Final assessment day', body: 'Warm up well and finish what you started.', url, mood: 'salute', actions: 'MISSION' };
+      const w = buildWorkout(occ.date);
+      return { title: `Day ${n} of ${L}: ${w.title}`, body: `${w.focus}. About ${w.estMin} minutes ${w.place === 'gym' ? 'at the gym' : 'at home'}. ${LINES[n % LINES.length]}`, url, mood: 'salute', actions: 'MISSION' };
     }
     case 'workout': {
       if (done) return null;
       const w = buildWorkout(occ.date);
-      return { title: `Today's mission: ${w.title}. Get ready.`, body: `${w.focus}, about ${w.estMin} minutes.`, url: './#/workout?start=today' };
+      const startAt = S.notif.reminders.start?.on ? S.notif.reminders.start.time : null;
+      const count = w.mode === 'sets' ? `${w.exercises.length} exercises, ` : '';
+      return { title: `${w.title}${startAt ? ` at ${startAt}` : ' today'}`, body: `Eat something light now and fill your bottle. ${count}about ${w.estMin} minutes.`, url: './#/workout?start=today', mood: 'ready', actions: 'MISSION' };
     }
     case 'start': {
       if (done) return null;
-      return { title: 'OPERATION IRON SOLDIER: Your mission awaits.', body: `${sessName} is still open. Start now.`, url: './#/workout?start=today' };
+      const w = buildWorkout(occ.date);
+      return { title: `${sessName} is still open`, body: `Start now and you are done by ${hm(toMin(occ.time) + w.estMin)}.`, url: './#/workout?start=today', mood: 'think', actions: 'MISSION' };
     }
     case 'water': {
       const t = targets();
       const drunk = getDay(occ.date).water || 0;
       if (t.water && drunk >= t.water) return null;
-      return { title: 'Hydration check', body: `${(drunk / 1000).toFixed(1)} of ${(t.water / 1000).toFixed(1)} litres so far. Drink a glass of water.`, url: './#/nutrition' };
+      if (!isToday) return { title: 'Water check', body: 'Drink a glass of water now.', url: './#/nutrition', mood: 'ready', actions: 'WATER' };
+      const r = S.notif.reminders.water;
+      const span = Math.max(60, toMin(r.to) - toMin(r.from));
+      const expected = t.water * Math.min(1, Math.max(0, (toMin(occ.time) - toMin(r.from) + 60) / span));
+      const need = Math.max(250, Math.round((expected - drunk) / 250) * 250);
+      return { title: `Water: ${(drunk / 1000).toFixed(1)} of ${(t.water / 1000).toFixed(1)} L`, body: `Drink ${need} ml now to stay on pace.`, url: './#/nutrition', mood: 'ready', actions: 'WATER' };
     }
     case 'nutrition': {
       const t = targets();
       const tot = dayTotals(occ.date);
       if (t.protein && tot.p >= t.protein) return null;
-      return { title: 'Fuel check', body: `Protein so far: ${Math.round(tot.p)} of ${t.protein} g. Log your meal.`, url: './#/nutrition' };
+      const slot = toMin(occ.time) < 16 * 60 ? 'Lunch' : 'Dinner';
+      const options = MEALS.filter((m) => m.slot === slot);
+      const meal = options.length ? options[(n || 0) % options.length] : null;
+      const idea = meal ? ` ${slot} idea: ${meal.name.toLowerCase()} (${Math.round(mealTotals(meal).p)} g protein).` : '';
+      if (!isToday) return { title: 'Fuel check', body: `Log your ${slot.toLowerCase()} to keep protein on track.${idea}`, url: './#/nutrition', mood: 'eat', actions: 'FOOD' };
+      return { title: `Protein: ${Math.round(tot.p)} of ${t.protein} g`, body: `${Math.max(0, Math.round(t.protein - tot.p))} g to go today.${idea}`, url: './#/nutrition', mood: 'eat', actions: 'FOOD' };
     }
     case 'evening': {
       const open = [];
-      if (info.session !== 'recovery' && !done) open.push('workout');
+      const trainingOpen = info.session !== 'recovery' && !done;
+      if (trainingOpen) open.push('workout');
       if (!(S.nutrition[occ.date]?.items || []).length) open.push('meals');
       if (!S.recovery[occ.date]) open.push('recovery check-in');
       if (!open.length) return null;
-      return { title: `Day ${n} report`, body: `Still open: ${open.join(', ')}.`, url: './#/' };
+      const s = isToday ? streak(occ.date) : 0;
+      return { title: `Day ${n} report`, body: `Still open: ${open.join(', ')}.${trainingOpen && s ? ` Your ${s}-day streak is on the line.` : ''}`, url: './#/', mood: trainingOpen ? 'worried' : 'think', actions: trainingOpen ? 'MISSION' : null };
     }
     case 'bedtime': {
       const next = dayInfo(addDays(occ.date, 1));
       const nextName = next.session ? SESSIONS[next.session]?.name : null;
-      return { title: 'Your recovery matters.', body: nextName ? `Sleep and prepare for tomorrow: ${nextName}.` : 'Sleep and prepare for tomorrow.', url };
+      return { title: 'Lights out soon', body: `${nextName ? `Tomorrow: ${nextName}. ` : ''}Sleep 7 to 9 hours: that is when muscle grows.`, url, mood: 'sleep' };
     }
     case 'weekly':
-      return { title: 'Weekly check-in', body: 'Weigh in, measure your waist and take your progress photos.', url: './#/progress' };
+      return { title: 'Weekly check-in', body: 'Weigh in, measure your waist and take your progress photos.', url: './#/progress', mood: 'ready' };
     default:
       return null;
   }
+}
+
+/** Buttons on reminders. Android shows them on the notification; the browser on Chrome for Android. */
+export const ACTIONS = {
+  MISSION: [{ id: 'start', title: 'Start mission' }],
+  WATER: [{ id: 'w250', title: '+250 ml' }, { id: 'w500', title: '+500 ml' }],
+  FOOD: [{ id: 'photo', title: 'Photo of a meal' }, { id: 'log', title: 'Log food' }],
+};
+
+/** Carry out a reminder button. Called by the Android listener and by the page when the browser passes one on. */
+export async function runAction(action, url) {
+  if (action === 'w250' || action === 'w500') {
+    const ml = action === 'w250' ? 250 : 500;
+    await addWater(todayKey(), ml);
+    toast(`+${ml} ml water logged.`);
+    location.hash = '#/nutrition';
+    return;
+  }
+  if (action === 'start') { location.hash = '#/workout?start=today'; return; }
+  if (action === 'photo') { location.hash = '#/nutrition?snap=1'; return; }
+  if (action === 'log') { location.hash = '#/nutrition'; return; }
+  if (url) location.hash = new URL(url, location.href).hash || '#/';
 }
 
 // ---------- delivery ----------
@@ -211,13 +257,13 @@ async function markDone(key, status) {
   await db.put('notiflog', { key, status, loggedAt: Date.now() });
 }
 
-async function show(title, body, { tag, url } = {}) {
+async function show(title, body, { tag, url, mood = 'ready', actions = null } = {}) {
   if (isNative()) {
     const LN = plugin('LocalNotifications');
-    return LN.schedule({ notifications: [{ id: tag === 'test' ? TEST_ID : tag === 'rest' ? REST_ID : idFor(`${tag}|${Date.now()}`), title, body, extra: { url: url || './#/' }, smallIcon: 'ic_stat_iron', iconColor: '#8E9C54' }] });
+    return LN.schedule({ notifications: [{ id: tag === 'test' ? TEST_ID : tag === 'rest' ? REST_ID : idFor(`${tag}|${Date.now()}`), title, body, largeBody: body, extra: { url: url || './#/' }, smallIcon: 'ic_stat_iron', iconColor: '#E3AC3E', largeIcon: `ic_soldier_${mood}`, ...(actions ? { actionTypeId: actions } : {}) }] });
   }
   const reg = await navigator.serviceWorker?.getRegistration?.();
-  const opts = { body, tag, icon: './icons/icon-192.png', badge: './icons/badge-96.png', data: { url: url || './#/' } };
+  const opts = { body, tag, icon: `./icons/soldier-${mood}.png`, badge: './icons/badge-96.png', data: { url: url || './#/' }, ...(actions && ACTIONS[actions] ? { actions: ACTIONS[actions].map((a) => ({ action: a.id, title: a.title })) } : {}) };
   if (reg?.showNotification) return reg.showNotification(title, opts);
   return new Notification(title, opts);
 }
@@ -227,7 +273,7 @@ export async function deliver(occ) {
   const msg = compose(occ);
   if (!msg) { await markDone(occ.key, 'not-needed'); return 'not-needed'; }
   if (permission() === 'granted') {
-    try { await show(msg.title, msg.body, { tag: occ.id, url: msg.url }); await markDone(occ.key, 'shown'); return 'shown'; }
+    try { await show(msg.title, msg.body, { tag: occ.id, url: msg.url, mood: msg.mood, actions: msg.actions }); await markDone(occ.key, 'shown'); return 'shown'; }
     catch (e) { console.warn('Notification failed', e); }
   }
   if (document.visibilityState === 'visible') {
@@ -273,9 +319,10 @@ async function nativeSchedule() {
     .map((o) => ({ o, msg: compose(o) }))
     .filter((x) => x.msg)
     .map(({ o, msg }) => ({
-      id: idFor(o.key), title: msg.title, body: msg.body,
+      id: idFor(o.key), title: msg.title, body: msg.body, largeBody: msg.body,
       schedule: { at: new Date(o.at - shift), allowWhileIdle: true },
-      extra: { url: msg.url || './#/', key: o.key }, smallIcon: 'ic_stat_iron', iconColor: '#8E9C54',
+      extra: { url: msg.url || './#/', key: o.key }, smallIcon: 'ic_stat_iron', iconColor: '#E3AC3E', largeIcon: `ic_soldier_${msg.mood || 'ready'}`,
+      ...(msg.actions ? { actionTypeId: msg.actions } : {}),
     }));
   if (list.length) await LN.schedule({ notifications: list });
 }
@@ -293,7 +340,7 @@ export async function scheduleRestAlert(atMs, body) {
   const LN = plugin('LocalNotifications');
   const shift = nowMs() - Date.now();
   try {
-    await LN.schedule({ notifications: [{ id: REST_ID, title: 'Rest complete', body, schedule: { at: new Date(atMs - shift), allowWhileIdle: true }, extra: { url: './#/workout' }, smallIcon: 'ic_stat_iron', iconColor: '#8E9C54' }] });
+    await LN.schedule({ notifications: [{ id: REST_ID, title: 'Rest complete', body, schedule: { at: new Date(atMs - shift), allowWhileIdle: true }, extra: { url: './#/workout' }, smallIcon: 'ic_stat_iron', iconColor: '#E3AC3E', largeIcon: 'ic_soldier_ready' }] });
   } catch { /* ignore */ }
 }
 
@@ -354,7 +401,7 @@ export async function periodicStatus() {
 export async function testNotification() {
   const p = permission();
   if (p !== 'granted') return p;
-  await show('OPERATION IRON SOLDIER', 'Test reminder. Notifications are working on this device.', { tag: 'test' });
+  await show('Iron Soldier', 'Test reminder. Notifications are working on this device.', { tag: 'test', mood: 'salute', actions: 'WATER' });
   return 'shown';
 }
 
@@ -371,9 +418,12 @@ export async function startNotifications() {
   if (isNative()) {
     await refreshNativePermission();
     const LN = plugin('LocalNotifications');
+    try {
+      await LN.registerActionTypes({ types: Object.entries(ACTIONS).map(([id, actions]) => ({ id, actions: actions.map((x) => ({ id: x.id, title: x.title, foreground: true })) })) });
+    } catch (e) { console.warn('Notification buttons unavailable', e); }
     LN.addListener('localNotificationActionPerformed', (a) => {
       const url = a?.notification?.extra?.url;
-      if (url) location.hash = new URL(url, location.href).hash || '#/';
+      runAction(a?.actionId && a.actionId !== 'tap' ? a.actionId : null, url);
     });
     // Permission or the exact-alarm setting can change in Android settings while the app is away.
     document.addEventListener('visibilitychange', async () => {

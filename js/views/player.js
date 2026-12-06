@@ -4,7 +4,7 @@ import * as W from '../workout.js';
 import { EX, REGIONS, LEVELS, PER_LABEL, isAvailable, variation } from '../data/exercises.js';
 import { ROUTINES, fmtRange, perLabel, SESSIONS, fmtTarget, fmtSet, TRAINING_SESSIONS } from '../program.js';
 import { demoSVG } from '../figure.js';
-import { esc, icon, num, toast, openSheet, confirmSheet, beep, unlockAudio, keepAwake, formData, numOrNull, bar } from '../ui.js';
+import { esc, icon, num, toast, openSheet, confirmSheet, beep, unlockAudio, keepAwake, formData, numOrNull, bar, speak } from '../ui.js';
 import { duration, todayKey, fmt, nowMs } from '../dates.js';
 import { readiness, checkIn, PAIN_KINDS, painAdvice } from '../recovery.js';
 import { notifyNow, scheduleRestAlert, cancelRestAlert } from '../notifications.js';
@@ -14,6 +14,10 @@ import { campaignLength, setPlaceChoice } from '../campaign.js';
 import { restCountdown } from '../native.js';
 import { valueOf, bestSet } from '../history.js';
 import { pastBest } from '../medals.js';
+import { snapshot, celebrate } from './celebrate.js';
+import { BARBELL, platesText, warmupSets } from '../gym.js';
+import { soldier } from '../mascot.js';
+import { rankState } from '../ranks.js';
 
 let tickTimer = null;
 let lastShown = '';
@@ -189,6 +193,31 @@ function circuitStrip(s, u) {
   return `<ol class="stations">${roundUnits.map((x) => `<li class="${x.done ? 'done' : x === u ? 'cur' : x.skipped ? 'skip' : ''}">${esc(s.log[x.e].name)}<span>${x.done ? icon('check') : s.log[x.e].unit === 'sec' ? `${x.target} s` : x.target}</span></li>`).join('')}</ol>`;
 }
 
+/** A large ring timer: the arc shows how much of the time is left (or done, for holds that count up). */
+function timerRing(kind, frac, inner, cls = '') {
+  const size = 188, stroke = 13, r = (size - stroke) / 2, c = 2 * Math.PI * r, h = size / 2;
+  const p = Math.max(0, Math.min(1, frac));
+  return `<div class="timer-ring ${cls}"><svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
+    <circle cx="${h}" cy="${h}" r="${r.toFixed(2)}" class="ring-track" stroke-width="${stroke}" fill="none"/>
+    <circle cx="${h}" cy="${h}" r="${r.toFixed(2)}" class="ring-fill" stroke-width="${stroke}" fill="none" stroke-linecap="round" data-ring="${kind}" data-c="${c.toFixed(2)}"
+      stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - p)).toFixed(2)}" transform="rotate(-90 ${h} ${h})"/></svg>
+    <div class="tr-in">${inner}</div></div>`;
+}
+
+/** Warm-up ramp and plate maths shown before the first set of a weighted lift. */
+function gymHelp(s, u, e, ex) {
+  if (s.plan.mode !== 'sets' || ex.load !== 'kg') return '';
+  const kg = (u.target && typeof u.target === 'object' ? u.target.kg : null) ?? e.lastSets?.[u.s]?.kg ?? null;
+  const parts = [];
+  if (u.s === 0 && s.mode === 'ready' && ex.role !== 'i') {
+    const ws = kg ? warmupSets(e.ex, kg) : [];
+    parts.push(ws.length ? `<p><strong>Warm up first:</strong> ${ws.map((x) => `${x.kg} kg × ${x.reps}`).join(', ')}. Not logged; rest about a minute between them.</p>`
+      : '<p><strong>Warm up first:</strong> two or three lighter sets to find your working weight. Not logged.</p>');
+  }
+  if (BARBELL.has(e.ex) && kg && s.mode !== 'entry') { const t = platesText(kg); if (t) parts.push(`<p><strong>${kg} kg:</strong> ${t}, on a 20 kg bar.</p>`); }
+  return parts.length ? `<div class="gym-help">${parts.join('')}</div>` : '';
+}
+
 function mainStage(s) {
   const u = W.current(s);
   if (!u) return empty('All sets are done.', '<button class="btn primary" data-act="finish">FINISH WORKOUT</button>');
@@ -223,8 +252,8 @@ function mainStage(s) {
     control = `<button class="btn primary xl cmd" data-act="startSet">${p.mode === 'routine' ? 'START' : startLabel}</button>
       ${p.mode !== 'routine' ? `<button class="btn ghost sm" data-act="manualRest">${icon('timer')} REST TIMER</button>` : ''}`;
   } else if (s.mode === 'work') {
-    if (tm.kind === 'down') control = `<div class="big-timer"><span data-live="down">${duration(Math.max(0, tm.target - W.workElapsed(s)))}</span><small>${tm.auto ? 'countdown' : 'go until the timer ends'}</small></div>${p.mode === 'routine' ? '<button class="btn ghost cmd" data-act="completeSet">NEXT</button>' : '<button class="btn ghost cmd" data-act="completeSet">COMPLETE SET</button>'}`;
-    else if (tm.kind === 'up') control = `<div class="big-timer"><span data-live="up">${Math.floor(W.workElapsed(s))}</span><small>${tm.target ? `seconds, target ${tm.target}` : 'seconds'}</small></div><button class="btn primary xl cmd" data-act="completeSet">COMPLETE SET</button>`;
+    if (tm.kind === 'down') control = `${timerRing('down', (tm.target - W.workElapsed(s)) / tm.target, `<span class="big-num" data-live="down">${duration(Math.max(0, tm.target - W.workElapsed(s)))}</span><small>${tm.auto ? 'countdown' : 'go until the timer ends'}</small>`, 'work')}${p.mode === 'routine' ? '<button class="btn ghost cmd" data-act="completeSet">NEXT</button>' : '<button class="btn ghost cmd" data-act="completeSet">COMPLETE SET</button>'}`;
+    else if (tm.kind === 'up') control = `${timerRing('up', tm.target ? W.workElapsed(s) / tm.target : 0, `<span class="big-num" data-live="up">${Math.floor(W.workElapsed(s))}</span><small>${tm.target ? `seconds, target ${tm.target}` : 'seconds'}</small>`, 'work hold')}<button class="btn primary xl cmd" data-act="completeSet">COMPLETE SET</button>`;
     else control = `<div class="big-timer watch"><span data-live="watch">${duration(W.workElapsed(s))}</span><small>set time</small></div><button class="btn primary xl cmd" data-act="completeSet">COMPLETE SET</button>`;
   } else if (s.mode === 'entry') {
     const v = s.entry?.value ?? (u.target && typeof u.target === 'object' ? u.target.reps : u.target) ?? 0;
@@ -235,8 +264,9 @@ function mainStage(s) {
     const kg = s.entry?.kg ?? '';
     const kgRow = weighted ? `<label for="entry-kg" class="entry-q">Weight (kg${ex.perHand ? ' per hand' : ''})</label>
       <div class="stepper"><button type="button" class="step-btn" data-act="step" data-for="entry-kg" data-d="${-(ex.inc || 2.5)}" aria-label="Less weight">${icon('minus')}</button>
-      <input id="entry-kg" name="kg" type="number" inputmode="decimal" min="0" max="500" step="0.5" value="${kg}" placeholder="kg" required>
-      <button type="button" class="step-btn" data-act="step" data-for="entry-kg" data-d="${ex.inc || 2.5}" aria-label="More weight">${icon('plus')}</button></div>` : '';
+      <input id="entry-kg" name="kg" type="number" inputmode="decimal" min="0" max="500" step="0.5" value="${kg}" placeholder="kg" required data-input="kgInput">
+      <button type="button" class="step-btn" data-act="step" data-for="entry-kg" data-d="${ex.inc || 2.5}" aria-label="More weight">${icon('plus')}</button></div>
+      ${BARBELL.has(e.ex) ? `<p class="plates-line" id="plates-line">${kg ? esc(platesText(Number(kg))) : 'Enter the total weight, bar included.'}</p>` : ''}` : '';
     control = `<form class="entry" data-submit="saveSet">
       ${kgRow}
       <label for="entry-val" class="entry-q">${isSec ? 'Seconds held' : `Reps completed${ex.per ? ` (${PER_LABEL[ex.per]})` : ''}`}</label>
@@ -248,8 +278,12 @@ function mainStage(s) {
   } else if (s.mode === 'rest') {
     const nextU = s.units[s.restNext ?? s.pos];
     const nextE = nextU ? s.log[nextU.e] : null;
-    const nextTxt = !nextU ? '' : nextU.e === u.e && p.mode === 'sets' && !nextU.done ? `Next: set ${nextU.s + 1}, ${fmtTarget(EX[nextE.ex], nextU.target)}` : `Next: ${esc(nextE.name)}`;
-    control = `<div class="big-timer rest"><span data-live="rest">${duration(W.restRemaining(s))}</span><small>${s.restKind === 'round' ? 'Round rest' : s.restKind === 'test' ? 'Rest before the next test' : 'Rest'}. ${nextTxt}</small></div>
+    const nx = nextU ? EX[nextE.ex] : null;
+    const nextTxt = !nextU ? '' : nextU.e === u.e && p.mode === 'sets' && !nextU.done ? `Next: set ${nextU.s + 1}, ${fmtTarget(nx, nextU.target)}${typeof nextU.target === 'number' && nx.unit !== 'sec' ? ' reps' : ''}` : `Next: ${esc(nextE.name)}`;
+    const mood = s.flash?.pos === s.pos ? (s.flash.kind === 'pr' ? 'flex' : s.flash.kind === 'up' ? 'cheer' : 'ready') : 'ready';
+    const restLabel = s.restKind === 'round' ? 'Round rest' : s.restKind === 'test' ? 'Rest before the next test' : 'Rest';
+    control = `<div class="rest-wrap">${soldier({ mood, rank: rankState().rank.n, size: 64, label: 'Soldier' })}${timerRing('rest', W.restRemaining(s) / (s.restDur || 1), `<span class="big-num" data-live="rest">${duration(W.restRemaining(s))}</span><small>${restLabel}</small>`, 'rest')}</div>
+      <p class="tr-next">${nextTxt}</p>
       <div class="btn-row center"><button class="btn ghost" data-act="restAdj" data-d="-15">−15 s</button><button class="btn ghost" data-act="restAdj" data-d="15">+15 s</button><button class="btn ghost cmd" data-act="skipRest">SKIP REST</button></div>`;
   }
 
@@ -271,6 +305,7 @@ function mainStage(s) {
     ${demoBlock(e.ex)}
     ${rx}
     ${setChips(s, u)}
+    ${gymHelp(s, u, e, ex)}
     ${pain}${below}${notes}
     ${flash}
     <div class="control">${control}</div>
@@ -412,6 +447,20 @@ function skipSheet() {
 }
 
 // ---------- timers ----------
+/** What the voice cue says when a rest ends. */
+function voiceNext(s) {
+  const nu = s.units[s.restNext ?? s.pos];
+  if (!nu) return 'Rest over.';
+  const e = s.log[nu.e];
+  const ex = EX[e.ex];
+  const t = nu.target && typeof nu.target === 'object' ? `${nu.target.kg ? `${nu.target.kg} kilos, ` : ''}${nu.target.reps} reps` : ex?.unit === 'sec' ? `${nu.target} seconds` : `${nu.target} reps`;
+  if (s.plan.mode === 'sets') {
+    const n = s.units.filter((x) => x.e === nu.e).length;
+    return `Rest over. ${e.name}, set ${nu.s + 1} of ${n}. ${t}.`;
+  }
+  return `Rest over. Next: ${e.name}. ${t}.`;
+}
+
 // Android app: keep a lock-screen countdown in step with the rest timer.
 let restShown = null;
 function syncRestNotice(s) {
@@ -429,16 +478,19 @@ function tick() {
   const root = document.getElementById('view');
   if (!s || !root) return;
   const set = (k, v) => { const el = root.querySelector(`[data-live="${k}"]`); if (el && el.textContent !== v) el.textContent = v; };
+  const arc = (k, frac) => { const el = root.querySelector(`[data-ring="${k}"]`); if (el) el.setAttribute('stroke-dashoffset', (Number(el.dataset.c) * (1 - Math.max(0, Math.min(1, frac)))).toFixed(2)); };
   set('elapsed', duration(W.elapsed(s)));
   if (s.pausedAt) return;
   if (s.mode === 'rest') {
     const rem = W.restRemaining(s);
     set('rest', s.stage === 'main' ? duration(rem) : String(Math.ceil(rem)));
+    arc('rest', rem / (s.restDur || 1));
     if (rem <= 3.05 && rem > 0 && s.stage === 'main' && !s._tick?.[Math.ceil(rem)]) { s._tick = { ...(s._tick || {}), [Math.ceil(rem)]: 1 }; beep('tick', S.settings); }
     if (rem <= 0) {
       s._tick = null;
       if (s.stage === 'main') {
         beep('end', S.settings);
+        speak(voiceNext(s), S.settings);
         if (document.hidden) {
           const nu = s.units[s.restNext ?? s.pos];
           notifyNow('Rest complete', nu ? `Next: ${s.log[nu.e].name}` : 'Back to work.');
@@ -453,6 +505,7 @@ function tick() {
     const el = W.workElapsed(s);
     if (tm.kind === 'down') {
       set('down', duration(Math.max(0, tm.target - el)));
+      arc('down', (tm.target - el) / tm.target);
       if (el >= tm.target) {
         beep(s.stage === 'main' && s.plan.mode !== 'routine' ? 'end' : 'tick', S.settings);
         if (s.stage === 'warmup' || s.stage === 'cooldown') commit((x) => W.routineComplete(x));
@@ -461,6 +514,7 @@ function tick() {
       }
     } else if (tm.kind === 'up') {
       set('up', String(Math.floor(el)));
+      if (tm.target) arc('up', el / tm.target);
       if (tm.target && el >= tm.target && s._targetBeep !== s.pos) { s._targetBeep = s.pos; beep('end', S.settings); }
     } else set('watch', duration(el));
   }
@@ -574,8 +628,12 @@ export default {
       const d = Number(el.dataset.d);
       const v = Math.max(0, Math.round(((Number(inp.value) || 0) + d) * 2) / 2);
       inp.value = v;
-      inp.dispatchEvent(new Event('input'));
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
       if (inp.id === 'entry-val') inp.closest('form')?.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.v) === v));
+    },
+    kgInput(el) {
+      const line = document.getElementById('plates-line');
+      if (line) line.textContent = el.value ? platesText(Number(el.value)) || 'Below the weight of the bar.' : 'Enter the total weight, bar included.';
     },
     setVal(el) {
       document.getElementById('entry-val').value = el.dataset.v;
@@ -613,9 +671,11 @@ export default {
     async saveReport(form) {
       const d = formData(form);
       const s = sess();
+      const before = snapshot();
       const rec = await W.saveSession(s, { rating: numOrNull(d.rating), notes: d.notes });
-      toast(rec.extra ? 'Extra session saved.' : rec.status === 'complete' ? 'Mission report saved. Mission accomplished.' : 'Mission report saved as partly done.');
+      const after = snapshot();
       go('');
+      celebrate({ rec, before, after });
     },
   },
 };

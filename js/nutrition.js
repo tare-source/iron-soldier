@@ -212,3 +212,27 @@ export function nutritionStreak(days = 7, today = todayKey()) {
   }
   return { logged, protein, days };
 }
+
+/** Foods you logged most recently (newest first, one entry per food), for one-tap logging. */
+export function recentFoods(limit = 8, today = todayKey()) {
+  const seen = new Set();
+  const out = [];
+  const keys = Object.keys(S.nutrition).filter((k) => k <= today).sort().reverse();
+  for (const k of keys) {
+    const items = [...(S.nutrition[k].items || [])].sort((a, b) => (b.at || 0) - (a.at || 0));
+    for (const it of items) {
+      const id = it.foodId || `name:${it.name}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, foodId: it.foodId || null, name: it.name, grams: it.grams || null, kcal: it.kcal, p: it.p, c: it.c, f: it.f });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
+/** The meal slot that fits the time of day. */
+export function slotNow(d = new Date()) {
+  const h = d.getHours() + d.getMinutes() / 60;
+  return h < 10.5 ? 'Breakfast' : h < 15 ? 'Lunch' : h < 21 ? 'Dinner' : 'Snack';
+}

@@ -29,6 +29,7 @@ export const DEFAULTS = {
     keepAwake: true,
     warmup: true,
     cooldown: true,
+    voice: false,
   },
   targets: {
     mode: 'auto',
@@ -63,10 +64,11 @@ export const DEFAULTS = {
   plan: {},            // `${phase}:${session}` -> edited template
   dismissed: {},       // suggestion ids the user dismissed
   service: { rankSeen: 1, medalsSeen: [] }, // last rank and medals you were shown, for the promotion notice
+  ai: { key: '', consent: false },            // your Claude API key for meal photo estimates; never exported in backups
 };
 
 export const S = {
-  profile: null, settings: null, targets: null, notif: null, campaign: null, plan: null, dismissed: null, service: null,
+  profile: null, settings: null, targets: null, notif: null, campaign: null, plan: null, dismissed: null, service: null, ai: null,
   active: null,
   workouts: [], measurements: [], recovery: {}, nutrition: {}, pain: [], foods: [],
   photoMeta: [],
@@ -96,7 +98,7 @@ export async function loadAll() {
   await db.open();
   const kvRows = await db.all('kv');
   const kv = Object.fromEntries(kvRows.map((r) => [r.key, r.value]));
-  for (const key of ['profile', 'settings', 'targets', 'notif', 'campaign', 'plan', 'dismissed', 'service']) {
+  for (const key of ['profile', 'settings', 'targets', 'notif', 'campaign', 'plan', 'dismissed', 'service', 'ai']) {
     S[key] = merge(DEFAULTS[key], kv[key]);
   }
   S.active = kv.active || null;
@@ -202,6 +204,13 @@ export async function deletePhoto(id) {
   await db.del('photos', id);
   S.photoMeta = S.photoMeta.filter((x) => x.id !== id);
   changed('photos');
+}
+
+/** Delete logged workouts, check-ins, food logs and pain reports; keep measurements, photos, foods and settings. */
+export async function clearLogs() {
+  for (const name of ['workouts', 'recovery', 'nutrition', 'pain']) await db.clear(name);
+  S.workouts = []; S.recovery = {}; S.nutrition = {}; S.pain = [];
+  changed('all');
 }
 
 export async function wipeAll() {

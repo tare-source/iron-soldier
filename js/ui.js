@@ -50,6 +50,8 @@ const P = {
   pin: 'M12 21s6.5-6 6.5-11a6.5 6.5 0 0 0-13 0c0 5 6.5 11 6.5 11ZM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
   report: 'M6 3.5h8.5L18.5 8v12.5H6ZM14 3.5V8.5h4.5M9 12.5h6M9 16h6',
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM15.5 15.5 20 20',
+  flame: 'M12 3.2c.7 3.1 4.6 5.2 4.6 9.6a4.6 4.6 0 0 1-9.2 0c0-2.4 1.3-3.9 2.3-4.9.2 1.8 1 2.9 2.1 3.2-.4-2.6.2-5.3.2-7.9Z',
+  bolt: 'M13.5 3 5.5 13.5h6L10.5 21l8-10.5h-6Z',
   heart:'M12 19.5s-7.5-4.5-7.5-10A4 4 0 0 1 12 7a4 4 0 0 1 7.5 2.5c0 5.5-7.5 10-7.5 10Z',
 };
 
@@ -197,4 +199,27 @@ export async function download(filename, blob) {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+}
+
+/** Progress ring: `value` of `max` as an arc that starts at the top. */
+export function ring(value, max, { size = 84, stroke = 9, cls = '', label = '' } = {}) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, h = size / 2;
+  const p = max ? Math.max(0, Math.min(1, value / max)) : 0;
+  return `<svg class="ring ${cls}" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="${esc(label)}">
+    <circle cx="${h}" cy="${h}" r="${r.toFixed(2)}" class="ring-track" stroke-width="${stroke}" fill="none"/>
+    <circle cx="${h}" cy="${h}" r="${r.toFixed(2)}" class="ring-fill" stroke-width="${stroke}" fill="none" stroke-linecap="round"
+      stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - p)).toFixed(2)}" transform="rotate(-90 ${h} ${h})"${p === 0 ? ' opacity="0"' : ''}/></svg>`;
+}
+
+/** Voice cues during workouts, where the device supports speech. */
+export const canSpeak = () => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
+export function speak(text, settings = {}) {
+  if (!settings.voice || !canSpeak()) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new window.SpeechSynthesisUtterance(text);
+    u.lang = 'en-GB';
+    u.rate = 1.02;
+    window.speechSynthesis.speak(u);
+  } catch { /* no voice available */ }
 }

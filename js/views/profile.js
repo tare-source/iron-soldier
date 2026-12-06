@@ -1,7 +1,10 @@
 // Profile, equipment, training settings, campaign controls, install, storage and backups.
 import { S, saveProfile, saveSettings, wipeAll } from '../store.js';
-import { todayKey, fmt, addDays, diffDays, isKey } from '../dates.js';
-import { isPausedNow, pauseCampaign, resumeCampaign, endKey, finalKey, pausedDayCount, campaignLength, dayInfo } from '../campaign.js';
+import { todayKey, fmt, addDays, diffDays, isKey, nextMonday, weekday } from '../dates.js';
+import { isPausedNow, pauseCampaign, resumeCampaign, endKey, finalKey, pausedDayCount, campaignLength, dayInfo, restartCampaign, nothingLoggedSinceStart } from '../campaign.js';
+import { datesLine } from './more.js';
+import { keyForm } from './nutrition.js';
+import { saveAi, looksLikeKey } from '../foodphoto.js';
 import { EQUIPMENT } from '../data/exercises.js';
 import { SESSIONS } from '../program.js';
 import { SESSION_BY_WEEKDAY } from '../campaign.js';
@@ -9,7 +12,7 @@ import { estimateMaintenance } from '../nutrition.js';
 import { exportBackup, readBackup, restoreBackup } from '../backup.js';
 import { installState, promptInstall, storageStatus, requestPersist } from '../pwa.js';
 import { reschedule } from '../notifications.js';
-import { esc, icon, num, toast, formData, numOrNull, confirmSheet, openSheet, download } from '../ui.js';
+import { esc, icon, num, toast, formData, numOrNull, confirmSheet, openSheet, download, canSpeak } from '../ui.js';
 import { header, panel, note, toggle, seg } from './common.js';
 import { rerender } from '../router.js';
 
@@ -50,7 +53,7 @@ export default {
         <label class="field"><span>Daily activity outside training</span><select name="activity">
           ${[[1.4, 'Mostly sitting'], [1.55, 'On my feet part of the day'], [1.7, 'Physical job']].map(([v, l]) => `<option value="${v}"${Number(p.activity) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="field"><span>Campaign start (a Monday)</span><input name="startDate" type="date" value="${p.startDate ?? ''}"${started ? ' disabled' : ''}></label>
-        ${started ? '<p class="muted small">The start date is locked once the campaign has begun. Use pause instead.</p>' : ''}
+        ${started ? '<p class="muted small">Day 1 is set. To begin again from a new Monday, use Start again under Campaign below.</p>' : ''}
         <dl class="ledger small">
           <div><dt>Duration</dt><dd>${campaignLength()} days</dd></div><div><dt>Training</dt><dd>Monday to Saturday, ${placeSummary(p)}</dd></div>
           <div><dt>Recovery</dt><dd>Sunday</dd></div><div><dt>Day 180</dt><dd>${fmt.dayYear(endKey())}</dd></div>
@@ -77,6 +80,7 @@ export default {
         ${toggle('sound', st.sound, 'Sound when a timer ends')}
         ${toggle('vibrate', st.vibrate, 'Vibrate when a timer ends')}
         ${toggle('keepAwake', st.keepAwake, 'Keep the screen on during workouts')}
+        ${canSpeak() ? toggle('voice', st.voice, 'Voice cues: read out the next set when a rest ends') : ''}
         ${toggle('warmup', st.warmup, 'Include the warm-up by default')}
         ${toggle('cooldown', st.cooldown, 'Include the cool-down by default')}
         <p class="muted small">Exercise rest times come from the plan; edit them per exercise in <a href="#/plan">Training plan</a>.</p>
@@ -85,7 +89,21 @@ export default {
       ${panel('Campaign', `${paused ? note('caution', 'The campaign is paused. The day counter is frozen and reminders are off.') : ''}
         <p>${pausedDays ? `Paused for ${pausedDays} day${pausedDays === 1 ? '' : 's'} so far. ` : ''}Pausing keeps all your history; the end date moves back by the paused days.</p>
         ${paused ? '<button class="btn primary" data-act="resume">RESUME CAMPAIGN</button>' : '<button class="btn ghost" data-act="pause">Pause the campaign</button>'}
-        <p><a href="#/plan">Edit training plan</a> <a href="#/campaign">Campaign overview</a></p>`)}
+        <p><a href="#/plan">Edit training plan</a> <a href="#/campaign">Campaign overview</a></p>
+        ${p.startDate ? `<div class="sep"></div>
+        <form data-submit="restart" class="stack" id="restart">
+          <h3 class="sub-h">Start again</h3>
+          <p>Day 1 is now ${fmt.dayYear(p.startDate)}. Pick a new Monday and the calendar, phases, recovery weeks and end date move with it.</p>
+          <label class="field"><span>New day 1</span><input name="start" type="date" value="${nextMonday(addDays(today, today < p.startDate ? 0 : 1))}" min="${today}" data-input="restartDates" required></label>
+          <p class="muted small" id="restart-dates">${datesLine(nextMonday(addDays(today, today < p.startDate ? 0 : 1)))}</p>
+          ${toggle('clear', !nothingLoggedSinceStart() ? false : true, 'Also delete logged workouts, check-ins, food and pain reports. Measurements, photos, your foods and settings stay.')}
+          <button class="btn ghost" type="submit">Start again on the new day 1</button>
+        </form>` : ''}`)}
+
+      ${panel('Food photo estimates', S.ai?.key ? `<p class="ok-line">${icon('check')} Claude API key saved on this device, ending in ${esc(S.ai.key.trim().slice(-4))}.</p>
+          <p class="muted small">Used only when you take a meal photo in Nutrition. It is never included in backups.</p>
+          <div class="btn-row"><button class="btn ghost sm" data-act="removeKey">Remove the key</button></div>`
+        : keyForm('saveKey'))}
 
       ${panel('Install and offline use', `<div id="install">${inst === 'installed' ? `<p class="ok-line">${icon('check')} Installed. The app works offline.</p>`
         : inst === 'available' ? '<p>Install Iron Soldier as an app for offline use and a home-screen icon.</p><button class="btn primary" data-act="install">Install app</button>'
@@ -123,6 +141,37 @@ export default {
       toast('Profile saved.');
       rerender();
     },
+    restartDates(el) { document.getElementById('restart-dates').textContent = datesLine(el.value); },
+    async restart(form) {
+      const d = formData(form);
+      const start = d.start;
+      if (!isKey(start) || start < todayKey()) { toast('Pick today or a later date.', { kind: 'error' }); return; }
+      if (weekday(start) !== 1) { toast('Day 1 must be a Monday.', { kind: 'error' }); return; }
+      const clear = !!d.clear;
+      const ok = await confirmSheet({
+        title: `Start again on ${fmt.full(start)}?`,
+        text: clear ? 'Logged workouts, check-ins, food and pain reports will be deleted. This cannot be undone. Measurements, photos, your foods and settings stay.' : 'Your history stays. Days before the new day 1 no longer count as campaign days.',
+        confirm: 'Start again', danger: clear,
+      });
+      if (!ok) return;
+      await restartCampaign(start, { clear });
+      reschedule();
+      toast(`Day 1 is now ${fmt.full(start)}.`);
+      rerender();
+    },
+    async saveKey(form) {
+      const k = String(formData(form).key || '').trim();
+      if (!looksLikeKey(k)) { toast('That does not look like a Claude API key. It starts with sk-ant-.', { kind: 'error' }); return; }
+      await saveAi({ key: k });
+      toast('API key saved on this device.');
+      rerender();
+    },
+    async removeKey() {
+      if (!(await confirmSheet({ title: 'Remove the API key?', text: 'Photo estimates stop working until you add a key again.', confirm: 'Remove key', danger: true }))) return;
+      await saveAi({ key: '', consent: false });
+      toast('API key removed.');
+      rerender();
+    },
     async usualPlace(el) {
       const p = structuredClone(S.profile);
       p.place = el.value === 'gym' ? 'gym' : 'home';
@@ -150,7 +199,7 @@ export default {
       await saveSettings({
         ...S.settings,
         restDefault: Number(d.restDefault) || 90, roundRest: Number(d.roundRest) || 105, transition: Number(d.transition) || 0, testRest: Number(d.testRest) || 180,
-        autoRest: d.autoRest, sound: d.sound, vibrate: d.vibrate, keepAwake: d.keepAwake, warmup: d.warmup, cooldown: d.cooldown,
+        autoRest: d.autoRest, sound: d.sound, vibrate: d.vibrate, keepAwake: d.keepAwake, warmup: d.warmup, cooldown: d.cooldown, voice: canSpeak() ? d.voice : false,
       });
       toast('Settings saved.');
       rerender();

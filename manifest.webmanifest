@@ -1,14 +1,14 @@
 {
   "name": "Operation Iron Soldier",
   "short_name": "Iron Soldier",
-  "description": "Personal 180-day bodyweight transformation command centre.",
+  "description": "Personal 180-day transformation: training at home or in the gym, food, recovery and rank.",
   "id": "./",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#151716",
-  "theme_color": "#151716",
+  "background_color": "#0A1220",
+  "theme_color": "#0A1220",
   "categories": ["health", "fitness", "lifestyle"],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

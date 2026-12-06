@@ -1,5 +1,5 @@
 // The 180-day campaign calendar: day numbers, phases, recovery weeks, assessments and pauses.
-import { S, saveCampaign } from './store.js';
+import { S, DEFAULTS, saveCampaign, saveProfile, saveActive, saveService, clearLogs } from './store.js';
 import { addDays, diffDays, weekday, todayKey } from './dates.js';
 
 export const PHASES = [
@@ -159,6 +159,32 @@ export async function setPlaceChoice(key, place) {
   const def = (S.profile.placeByDay || {})[weekday(key)] || S.profile.place || 'home';
   if (!place || place === def) delete c.placeChoice[key]; else c.placeChoice[key] = place;
   await saveCampaign(c);
+}
+
+/** Last training day and final assessment for a given day 1. */
+export function plannedDates(start, length = S.profile.length || 180) {
+  let fin = addDays(start, length);
+  if (weekday(fin) === 0) fin = addDays(fin, 1);
+  return { lastKey: addDays(start, length - 1), finalKey: fin };
+}
+
+/** True when nothing has been trained since day 1, so day 1 can simply move. */
+export function nothingLoggedSinceStart() {
+  const start = S.profile.startDate;
+  return !!start && !S.workouts.some((w) => w.date >= start && w.mode !== 'routine');
+}
+
+/**
+ * Start the campaign again from a new day 1 (a Monday). Pauses, swapped days, rest days and the
+ * current unfinished mission are reset. With `clear`, logged workouts, check-ins, food and pain
+ * reports are deleted too; measurements, photos, custom foods and settings always stay.
+ */
+export async function restartCampaign(newStart, { clear = false } = {}) {
+  if (clear) await clearLogs();
+  await saveActive(null);
+  await saveCampaign(structuredClone(DEFAULTS.campaign));
+  await saveService({ ...S.service, rankSeen: 1, medalsSeen: clear ? [] : (S.service?.medalsSeen || []) });
+  await saveProfile({ ...S.profile, startDate: newStart });
 }
 
 export async function setRestDay(key, reason) {

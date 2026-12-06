@@ -34,7 +34,8 @@ export async function exportBackup({ photos = true, passphrase = '' } = {}) {
   for (const name of Object.keys(db.STORES)) {
     if (name === 'notiflog') continue;
     let rows = await db.all(name);
-    if (name === 'kv') rows = rows.filter((r) => r.key !== 'notifQueue');
+    // The Claude API key stays on this device: it is never written into a backup file.
+    if (name === 'kv') rows = rows.filter((r) => r.key !== 'notifQueue' && r.key !== 'ai');
     if (name === 'photos') {
       rows = photos ? await Promise.all(rows.map(async (r) => ({ ...r, blob: r.blob ? await blobToDataURL(r.blob) : null }))) : [];
     }
@@ -86,6 +87,11 @@ export async function restoreBackup(data) {
   if (stores.photos) stores.photos = await Promise.all(stores.photos.map(async (r) => ({ ...r, blob: typeof r.blob === 'string' ? await dataURLToBlob(r.blob) : r.blob })));
   if (!data.includesPhotos) stores.photos = await db.all('photos'); // keep photos already on this device
   stores.notiflog = await db.all('notiflog');
+  // Keep this device's Claude API key: backups never contain it.
+  if (stores.kv) {
+    const ai = (await db.all('kv')).find((r) => r.key === 'ai');
+    stores.kv = stores.kv.filter((r) => r.key !== 'ai').concat(ai ? [ai] : []);
+  }
   await db.replaceAll(stores);
   await loadAll();
   changed('all');

@@ -31,18 +31,30 @@ Your data stays in that phone's browser storage. Export a backup regularly (Prof
 - Pain reports flag and skip every exercise that loads that area. Low readiness (sleep, energy, soreness) switches on reduced volume.
 - Pausing freezes the day counter and moves the end date back; history is kept.
 
+## Look and feel
+
+Midnight navy, brass and parchment, set in Saira (with Saira Stencil for mission names), both bundled under the SIL Open Font License. The Soldier is the app's coach: a small mascot who wears your current rank (helmet and chevrons, then an officer's beret, then a General's cap), shows the ribbons of your latest medals, and reacts to your day. After every mission a celebration screen shows the XP you earned, your streak, new records and medals, and your progress to the next rank.
+
+## Start date
+
+Day 1 is chosen on the setup screen (a Monday). If day 1 has passed and nothing has been trained yet, the Command screen offers to move day 1 to the coming Monday in one tap. Profile has Start again: pick a new Monday, with or without deleting what was logged (measurements, photos, your foods and settings always stay).
+
 ## Home or gym
 
 Every training day has a home plan and a gym plan. Pick your usual place and a place per weekday in Profile, or switch on the day itself. The gym plan uses barbells, dumbbells, cables and machines with extra work for the lats, triceps, shoulders and biceps. Weighted lifts use double progression: same weight and one more rep each time, and once every set reaches the top of the range the weight goes up by the exercise's step. You log weight and reps per set; the app shows what you did on the same set last time.
 
 ## Rank, muscle map, orders and medals
 
-- Strength rating 0 to 1000 per exercise: five standards (beginner, novice, intermediate, advanced, elite) worth 200 points each. Bodyweight exercises use your best set; weighted lifts use your estimated one-rep max (Epley, at most 15 reps counted) divided by your bodyweight on that day. Standards are adjusted when the profile says female.
+- Strength rating 0 to 1000 per exercise: five standards (beginner, novice, intermediate, advanced, elite) worth 200 points each, shown as metals: Iron, Bronze, Silver, Gold, Platinum, Diamond, each in three steps. Bodyweight exercises use your best set; weighted lifts use your estimated one-rep max (Epley, at most 15 reps counted) divided by your bodyweight on that day. Standards are adjusted when the profile says female.
 - Each muscle takes the best rating of the exercises that train it; the muscle map colours the front and back view by level. The overall rating is the average of ten main muscle groups.
 - Ten ranks from Recruit to General. A promotion needs both the strength rating and the service XP of the rank. XP comes only from logged things: missions, Sunday recovery, assessments, personal records, daily orders, one extra quick mission per day.
 - Daily orders (mission, protein, water, check-in and one rotating order such as the Monday weigh-in) tick themselves off from what you log.
 - 37 medals for service, discipline, combat, strength and campaign milestones, each with the date you earned it.
 - "You against your past self" compares your best sets and body measurements with four weeks ago.
+
+## Workouts
+
+Rest and timed holds run on a ring timer, and the Soldier stands next to it. Barbell lifts show the plates for each side of a 20 kg bar, and the first working set of a compound lift shows a warm-up ramp. Optional voice cues read out the next set when a rest ends, where the device supports speech.
 
 ## Quick missions
 
@@ -51,6 +63,14 @@ Choose 10, 20, 30 or 45 minutes, a focus and home or gym; the app builds a worko
 ## Food barcodes
 
 In Nutrition, Scan barcode reads the barcode from a photo on the device (the browser's own reader where available, otherwise the bundled ZXing library). Only the barcode number is sent to Open Food Facts, a free public food database, to look up the values per 100 g; the product is then saved on the device. Products that are missing can be entered from the label and are kept with their barcode.
+
+## Meal photo estimates
+
+In Nutrition, Photo of a meal sends a photo of your plate to Claude (Anthropic's model `claude-opus-5-5`, through the official `@anthropic-ai/sdk`, bundled into `js/vendor/anthropic-sdk.mjs`) with your own Claude API key. Claude returns each food with an estimated weight, calories and macros; you can change the grams or untick items before anything is logged. The key is stored only on the device and is never written into a backup file; the first photo asks for your permission before anything is sent, and the app does not keep the photo. Each photo uses a few cents of API credit.
+
+## Reminders with buttons
+
+Reminders name the day's mission, minutes and place, and use today's logged numbers (protein left, water on pace). Some carry buttons: Start mission, +250 ml and +500 ml of water, Photo of a meal. On Android they show the Soldier's picture.
 
 ## Android app
 
@@ -95,5 +115,9 @@ js/ranks.js, orders.js, medals.js         strength ratings, ranks and XP, daily 
 js/quick.js, barcode.js, widget.js        quick mission generator, barcode reading and food lookup, Android widget data
 js/data/exercises.js, demos.js, muscles.js  exercise library, demonstration keyframes, muscles and strength standards
 js/vendor/zxing.min.js                    ZXing barcode reader (@zxing/library 0.21.3, see ZXING-LICENSE.txt)
+js/vendor/anthropic-sdk.mjs               Anthropic SDK 1.17.0 bundled for the browser (see ANTHROPIC-SDK-LICENSE.txt)
+js/mascot.js, coach.js, anatomy.js        the Soldier, his daily line, and the muscle map figures
+js/gym.js, foodphoto.js                   plates and warm-up sets, meal photo estimates
+fonts/                                    Saira and Saira Stencil (OFL.txt)
 js/views/*.js                             one file per screen
 ```

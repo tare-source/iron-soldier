@@ -11,18 +11,32 @@ import { dayStatus, isTraining } from './history.js';
 export { MUSCLES, MUSCLE_NAME, CORE_MUSCLES, PRIORITY_MUSCLES };
 
 export const STD_LEVELS = ['Beginner', 'Novice', 'Intermediate', 'Advanced', 'Elite'];
+/** The metal you reach at each standard. */
+export const STD_METALS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'];
 
-/** Score bands: each standard you reach is worth 200 points. */
+/** Score bands, named like metals: each standard you reach is worth 200 points and a new metal. */
 export const TIERS = [
-  { min: 0, name: 'Not rated', cls: 't0' },
-  { min: 1, name: 'Developing', cls: 't1' },
-  { min: 200, name: 'Beginner', cls: 't2' },
-  { min: 400, name: 'Novice', cls: 't3' },
-  { min: 600, name: 'Intermediate', cls: 't4' },
-  { min: 800, name: 'Advanced', cls: 't5' },
-  { min: 1000, name: 'Elite', cls: 't6' },
+  { min: 0, name: 'Unranked', cls: 't0', std: null },
+  { min: 1, name: 'Iron', cls: 't1', std: 'below beginner' },
+  { min: 200, name: 'Bronze', cls: 't2', std: 'beginner' },
+  { min: 400, name: 'Silver', cls: 't3', std: 'novice' },
+  { min: 600, name: 'Gold', cls: 't4', std: 'intermediate' },
+  { min: 800, name: 'Platinum', cls: 't5', std: 'advanced' },
+  { min: 1000, name: 'Diamond', cls: 't6', std: 'elite' },
 ];
-export const tierOf = (score) => [...TIERS].reverse().find((t) => score >= t.min) || TIERS[0];
+const DIVS = ['I', 'II', 'III'];
+/** Tier for a score, with a division (Silver II) and the points to the next step. */
+export function tierOf(score) {
+  const i = TIERS.reduce((a, t, k) => (score >= t.min ? k : a), 0);
+  const t = TIERS[i];
+  if (i === 0 || i === TIERS.length - 1) return { ...t, div: '', label: t.name, from: t.min, nextAt: i === 0 ? 1 : null, nextLabel: i === 0 ? 'Iron I' : null };
+  const span = TIERS[i + 1].min - t.min;
+  const d = Math.min(2, Math.floor(((score - t.min) / span) * 3));
+  const nextAt = d < 2 ? Math.ceil(t.min + (span * (d + 1)) / 3) : TIERS[i + 1].min;
+  const nextLabel = d < 2 ? `${t.name} ${DIVS[d + 1]}` : `${TIERS[i + 1].name}${i + 1 < TIERS.length - 1 ? ' I' : ''}`;
+  const from = Math.ceil(t.min + (span * d) / 3);
+  return { ...t, div: DIVS[d], label: `${t.name} ${DIVS[d]}`, from, nextAt, nextLabel };
+}
 
 export const RANKS = [
   { n: 1, name: 'Recruit', abbr: 'RCT', str: 0, xp: 0 },
@@ -122,7 +136,7 @@ export function ratings() {
     let next = null;
     if (nextI >= 0) {
       const need = st.std[nextI];
-      next = { level: STD_LEVELS[nextI], text: st.kind === 'ratio' ? `${Math.round(need * (weightOn(todayKey()) || b.bw) * 2) / 2} kg estimated one-rep max` : st.kind === 'sec' ? `${need} s` : `${need} reps` };
+      next = { level: STD_METALS[nextI], std: STD_LEVELS[nextI], need: st.std[nextI], text: st.kind === 'ratio' ? `${Math.round(need * (weightOn(todayKey()) || b.bw) * 2) / 2} kg estimated one-rep max` : st.kind === 'sec' ? `${need} s` : `${need} reps` };
     }
     exercises.push({
       id, name: EX[id].name, score, tier: tierOf(score), kind: st.kind, std: st.std, best: b.shown, date: b.date,
@@ -192,73 +206,75 @@ export function rankState(today = todayKey()) {
   };
 }
 
-// ---------- insignia ----------
-const chev = (y) => `<path d="M14 ${y} L32 ${y + 10} L50 ${y}" />`;
-const barI = (y) => `<rect x="16" y="${y}" width="32" height="8" rx="1.5" class="ins-fill" />`;
-const star = (cx, cy, r) => {
+
+// ---------- rank badges ----------
+// A metal shield per rank group: iron, bronze, silver, gold, platinum, diamond. Chevrons for
+// enlisted ranks, bars and stars for officers, a laurel for every officer rank.
+export const METALS = {
+  iron: { name: 'Iron', c: ['#D5DCE6', '#8A95A6', '#444C59'] },
+  bronze: { name: 'Bronze', c: ['#FFD2A1', '#CF7F42', '#6B3612'] },
+  silver: { name: 'Silver', c: ['#FFFFFF', '#BCC7D6', '#5B677A'] },
+  gold: { name: 'Gold', c: ['#FFF3B8', '#F1BA3B', '#875606'] },
+  platinum: { name: 'Platinum', c: ['#DCFFF8', '#5ED8C5', '#11675E'] },
+  diamond: { name: 'Diamond', c: ['#F3EDFF', '#A38FFF', '#3A2DB0'] },
+};
+export const rankMetal = (n) => (n <= 1 ? 'iron' : n <= 3 ? 'bronze' : n <= 5 ? 'silver' : n <= 7 ? 'gold' : n <= 9 ? 'platinum' : 'diamond');
+
+let badgeSeq = 0;
+const SHIELD = 'M60 6 L104 20 C105 44 104 68 97 86 C89 105 74 117 60 125 C46 117 31 105 23 86 C16 68 15 44 16 20 Z';
+const INNER = 'M60 18 L94 29 C95 48 94 66 88 81 C82 96 71 105 60 111 C49 105 38 96 32 81 C26 66 25 48 26 29 Z';
+const starPts = (cx, cy, r) => {
   const p = [];
-  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5; const rr = i % 2 ? r * 0.42 : r; p.push(`${(cx + Math.cos(a) * rr).toFixed(1)},${(cy + Math.sin(a) * rr).toFixed(1)}`); }
-  return `<polygon points="${p.join(' ')}" class="ins-fill" />`;
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5; const rr = i % 2 ? r * 0.44 : r; p.push(`${(cx + Math.cos(a) * rr).toFixed(1)},${(cy + Math.sin(a) * rr).toFixed(1)}`); }
+  return p.join(' ');
 };
 
-/** A plain insignia for each rank: chevrons for enlisted ranks, bars and stars for officers. */
-export function insignia(n, { size = 64, label = true } = {}) {
+function badgeMarks(n, fill, dark) {
+  const chev = (y) => `<path d="M38 ${y} L60 ${y + 13} L82 ${y}" fill="none" stroke="${dark}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".55" transform="translate(0 1.6)"/><path d="M38 ${y} L60 ${y + 13} L82 ${y}" fill="none" stroke="${fill}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const bar = (y) => `<rect x="38" y="${y + 1.6}" width="44" height="11" rx="4" fill="${dark}" opacity=".55"/><rect x="38" y="${y}" width="44" height="11" rx="4" fill="${fill}"/>`;
+  const st = (cx, cy, r) => `<polygon points="${starPts(cx, cy + 1.4, r)}" fill="${dark}" opacity=".55"/><polygon points="${starPts(cx, cy, r)}" fill="${fill}"/>`;
+  if (n === 1) return `<circle cx="60" cy="63" r="12" fill="none" stroke="${fill}" stroke-width="7"/>`;
+  if (n <= 4) { const k = n - 1; const top = 62 - (k - 1) * 8.5; return [...Array(k)].map((_, i) => chev(top + i * 13 - 6)).join(''); }
+  if (n === 5) return chev(38) + chev(51) + chev(64) + `<path d="M40 86 Q60 96 80 86" fill="none" stroke="${fill}" stroke-width="7" stroke-linecap="round"/>`;
+  if (n === 6) return bar(56);
+  if (n === 7) return bar(47) + bar(65);
+  if (n === 8) return st(60, 62, 19);
+  if (n === 9) return st(47, 62, 13) + st(73, 62, 13);
+  return st(60, 50, 12) + st(42, 70, 11) + st(78, 70, 11);
+}
+
+function laurel(color) {
+  const leaves = [];
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5;
+    const x = 20 + t * 26, y = 64 + Math.sin(t * Math.PI * 0.9) * 40 + t * 6;
+    leaves.push(`<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="7" ry="3.2" transform="rotate(${(-58 + t * 70).toFixed(0)} ${x.toFixed(1)} ${y.toFixed(1)})" fill="${color}"/>`);
+  }
+  const left = leaves.join('');
+  return `<g opacity=".95">${left}<g transform="translate(120 0) scale(-1 1)">${left}</g></g>`;
+}
+
+/** The rank emblem as an SVG string. */
+export function rankBadge(n, { size = 64, label = true, glow = false } = {}) {
   const k = RANKS[n - 1] || RANKS[0];
-  let inner = '';
-  if (n === 1) inner = '<rect x="16" y="28" width="32" height="8" rx="1.5" class="ins-line" />';
-  else if (n <= 4) inner = [...Array(n - 1)].map((_, i) => chev(22 + i * 8 - (n - 2) * 4)).join('');
-  else if (n === 5) inner = [chev(14), chev(22), chev(30), '<path d="M14 44 Q32 54 50 44" />'].join('');
-  else if (n === 6) inner = barI(28);
-  else if (n === 7) inner = barI(22) + barI(34);
-  else inner = [...Array(n - 7)].map((_, i, a) => star(32 + (i - (a.length - 1) / 2) * 15, 32, a.length > 2 ? 7.5 : 9)).join('');
-  return `<svg class="insignia r${n}" viewBox="0 0 64 64" width="${size}" height="${size}" ${label ? `role="img" aria-label="${k.name} insignia"` : 'aria-hidden="true"'}>
-    <rect x="3" y="3" width="58" height="58" rx="6" class="ins-plate" />${inner}</svg>`;
+  const metal = METALS[rankMetal(n)].c;
+  const id = `rb${++badgeSeq}`;
+  return `<svg class="rank-badge m-${rankMetal(n)}${glow ? ' glow' : ''}" viewBox="0 0 120 132" width="${size}" height="${Math.round(size * 1.1)}" ${label ? `role="img" aria-label="${k.name} badge"` : 'aria-hidden="true"'}>
+    <defs>
+      <linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${metal[0]}"/><stop offset=".45" stop-color="${metal[1]}"/><stop offset="1" stop-color="${metal[2]}"/></linearGradient>
+      <linearGradient id="${id}i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F3050"/><stop offset="1" stop-color="#0A1220"/></linearGradient>
+      <linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${metal[0]}"/><stop offset="1" stop-color="${metal[1]}"/></linearGradient>
+    </defs>
+    ${n >= 6 ? laurel(metal[1]) : ''}
+    <path d="${SHIELD}" fill="${metal[2]}" transform="translate(0 3)" opacity=".7"/>
+    <path d="${SHIELD}" fill="url(#${id}m)" stroke="${metal[2]}" stroke-width="2"/>
+    <path d="${INNER}" fill="url(#${id}i)" stroke="${metal[0]}" stroke-opacity=".7" stroke-width="1.6"/>
+    ${badgeMarks(n, `url(#${id}f)`, '#000')}
+    <path d="M22 22 L60 9 L98 22 L96 34 C78 26 42 26 24 34 Z" fill="#fff" opacity=".16"/>
+    ${n === 10 ? `<path d="M48 5 L60 -6 L72 5 L60 13 Z" fill="${metal[0]}" stroke="${metal[2]}" stroke-width="1.5"/>` : ''}
+  </svg>`;
 }
+/** 1.1 name, kept for the screens that still call it. */
+export const insignia = (n, o = {}) => rankBadge(n, o);
 
-// ---------- muscle map ----------
-// Simple front and back body diagrams. Each region is one muscle id from MUSCLES; the rest is outline.
-const SIL = `<g class="mm-body">
-  <circle cx="100" cy="30" r="17" /><rect x="91" y="45" width="18" height="14" rx="4" />
-  <path d="M64 62 Q100 54 136 62 L142 92 L132 188 L68 188 L58 92 Z" />
-  <path d="M50 66 Q40 70 42 98 L36 150 L32 176 L44 180 L52 150 L60 104 Z" /><path d="M150 66 Q160 70 158 98 L164 150 L168 176 L156 180 L148 150 L140 104 Z" />
-  <path d="M70 186 L130 186 L128 214 L122 300 L118 360 L106 362 L102 300 L100 222 L98 300 L94 362 L82 360 L78 300 L72 214 Z" />
-  <ellipse cx="38" cy="186" rx="7" ry="9" /><ellipse cx="162" cy="186" rx="7" ry="9" /><path d="M80 360 L96 360 L98 374 L74 374 Z" /><path d="M104 360 L120 360 L126 374 L102 374 Z" />
-</g>`;
-
-const FRONT = [
-  ['shoulders', 'M50 64 Q62 56 72 64 L68 84 Q56 88 48 80 Z M150 64 Q138 56 128 64 L132 84 Q144 88 152 80 Z'],
-  ['chest', 'M99 66 L74 66 Q68 78 72 96 Q86 104 99 98 Z M101 66 L126 66 Q132 78 128 96 Q114 104 101 98 Z'],
-  ['biceps', 'M49 86 Q58 86 60 96 L57 122 Q50 126 45 120 L45 98 Z M151 86 Q142 86 140 96 L143 122 Q150 126 155 120 L155 98 Z'],
-  ['forearms', 'M44 126 L56 128 L50 160 L44 176 L36 174 L38 150 Z M156 126 L144 128 L150 160 L156 176 L164 174 L162 150 Z'],
-  ['abs', 'M88 104 h11 v18 h-11 Z M101 104 h11 v18 h-11 Z M88 125 h11 v18 h-11 Z M101 125 h11 v18 h-11 Z M89 146 h10 v24 h-8 Z M101 146 h10 l-2 24 h-8 Z'],
-  ['obliques', 'M74 104 Q82 106 85 108 L85 170 Q78 174 74 180 Q66 140 74 104 Z M126 104 Q118 106 115 108 L115 170 Q122 174 126 180 Q134 140 126 104 Z'],
-  ['quads', 'M76 198 Q90 196 98 206 L96 268 Q88 278 80 270 Q70 236 76 198 Z M124 198 Q110 196 102 206 L104 268 Q112 278 120 270 Q130 236 124 198 Z'],
-  ['calves', 'M80 292 Q88 288 94 294 L92 340 Q86 348 82 340 Z M120 292 Q112 288 106 294 L108 340 Q114 348 118 340 Z'],
-];
-const BACK = [
-  ['upperback', 'M100 58 L80 64 L72 80 L86 112 L100 120 L114 112 L128 80 L120 64 Z'],
-  ['shoulders', 'M50 64 Q62 56 72 64 L70 84 Q56 88 48 80 Z M150 64 Q138 56 128 64 L130 84 Q144 88 152 80 Z'],
-  ['lats', 'M72 86 Q64 116 78 156 L94 146 L86 116 Z M128 86 Q136 116 122 156 L106 146 L114 116 Z'],
-  ['triceps', 'M49 86 Q58 86 60 96 L57 124 Q50 128 45 122 L45 98 Z M151 86 Q142 86 140 96 L143 124 Q150 128 155 122 L155 98 Z'],
-  ['forearms', 'M44 128 L56 130 L50 160 L44 176 L36 174 L38 150 Z M156 128 L144 130 L150 160 L156 176 L164 174 L162 150 Z'],
-  ['lowerback', 'M90 148 L110 148 L114 180 L86 180 Z'],
-  ['glutes', 'M72 186 Q86 182 99 190 L98 214 Q84 222 72 212 Z M128 186 Q114 182 101 190 L102 214 Q116 222 128 212 Z'],
-  ['hamstrings', 'M76 218 Q88 224 97 220 L95 272 Q88 280 80 272 Q72 246 76 218 Z M124 218 Q112 224 103 220 L105 272 Q112 280 120 272 Q128 246 124 218 Z'],
-  ['calves', 'M78 290 Q88 284 95 292 L93 336 Q86 346 80 338 Q74 312 78 290 Z M122 290 Q112 284 105 292 L107 336 Q114 346 120 338 Q126 312 122 290 Z'],
-];
-
-/** Front and back diagrams coloured by each muscle's tier. `act` makes the regions buttons. */
-export function muscleMap(muscles, { act = null, selected = null, small = false } = {}) {
-  const fig = (regions, label) => `<figure class="mm-fig"><svg viewBox="28 8 144 372" class="mm-svg" role="group" aria-label="${label}">${SIL}
-    ${regions.map(([m, d]) => {
-      const x = muscles[m];
-      const cls = `mm-r ${x.tier.cls}${selected === m ? ' sel' : ''}${PRIORITY_MUSCLES.includes(m) ? ' pri' : ''}`;
-      const title = `${MUSCLE_NAME[m]}: ${x.score ? `${x.score}, ${x.tier.name}` : 'not rated yet'}`;
-      return act
-        ? `<path d="${d}" class="${cls}" data-act="${act}" data-m="${m}" tabindex="0" role="button" aria-label="${title}"><title>${title}</title></path>`
-        : `<path d="${d}" class="${cls}"><title>${title}</title></path>`;
-    }).join('')}</svg><figcaption>${label}</figcaption></figure>`;
-  return `<div class="mm${small ? ' small' : ''}">${fig(FRONT, 'Front')}${fig(BACK, 'Back')}</div>`;
-}
-
-export const tierLegend = () => `<ul class="mm-legend">${TIERS.map((t) => `<li><i class="${t.cls}"></i>${t.name}${t.min > 1 ? ` <span>${t.min}+</span>` : ''}</li>`).join('')}</ul>`;
+export { muscleMap, tierLegend } from './anatomy.js';

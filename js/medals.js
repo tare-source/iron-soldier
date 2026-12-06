@@ -163,13 +163,18 @@ export const earnedMedals = (today = todayKey()) => {
   return MEDALS.filter((m) => st[m.id]?.earned).sort((a, b) => (st[a.id].earned < st[b.id].earned ? -1 : 1));
 };
 
-/** A ribbon bar for one medal. Unearned ribbons are drawn as an outline. */
+let ribSeq = 0;
+/** A ribbon bar for one medal, with a light fabric sheen. Unearned ribbons are drawn as an outline. */
 export function ribbon(m, earned, { w = 44, h = 14 } = {}) {
   const n = m.ribbon.length;
   const sw = w / n;
-  return `<svg class="ribbon${earned ? '' : ' locked'}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">${earned
-    ? m.ribbon.map((c, i) => `<rect x="${(i * sw).toFixed(2)}" y="0" width="${(sw + 0.3).toFixed(2)}" height="${h}" fill="${c}" />`).join('') + `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="none" stroke="#000" stroke-opacity=".5" />`
-    : `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="none" />`}</svg>`;
+  if (!earned) return `<svg class="ribbon locked" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="2.5" fill="none"/></svg>`;
+  const id = `rib${++ribSeq}`;
+  return `<svg class="ribbon" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></linearGradient>
+    <clipPath id="${id}c"><rect width="${w}" height="${h}" rx="2.5"/></clipPath></defs>
+    <g clip-path="url(#${id}c)">${m.ribbon.map((c, i) => `<rect x="${(i * sw).toFixed(2)}" y="0" width="${(sw + 0.3).toFixed(2)}" height="${h}" fill="${c}"/>`).join('')}<rect width="${w}" height="${h}" fill="url(#${id})"/></g>
+    <rect x=".5" y=".5" width="${w - 1}" height="${h - 1}" rx="2.5" fill="none" stroke="#000" stroke-opacity=".45"/></svg>`;
 }
 
 // ---------- past self ----------
